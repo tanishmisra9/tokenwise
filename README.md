@@ -1,6 +1,6 @@
 # Tokenwise
 
-![License: MIT](https://img.shields.io/badge/license-MIT-blue) ![Python](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white) ![React](https://img.shields.io/badge/React-20232A?logo=react&logoColor=61DAFB) [![CI](https://github.com/tanishmisra9/tokenwise/actions/workflows/ci.yml/badge.svg)](https://github.com/tanishmisra9/tokenwise/actions/workflows/ci.yml) [![Live](https://img.shields.io/badge/live-railway.app-2ea44f)](https://tokenwise-production.up.railway.app)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue) ![Python](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white) ![React](https://img.shields.io/badge/React-20232A?logo=react&logoColor=61DAFB) [![CI](https://github.com/tanishmisra9/tokenwise/actions/workflows/ci.yml/badge.svg)](https://github.com/tanishmisra9/tokenwise/actions/workflows/ci.yml)
 
 Tokenwise is a full-stack orchestration app that turns one complex prompt into a dependency-aware execution plan, routes each subtask to a cost-conscious model tier, validates outputs, escalates when necessary, composes a final answer, and keeps a persistent cost/savings history.
 
