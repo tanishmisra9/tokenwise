@@ -4,6 +4,8 @@
 
 Tokenwise is a full-stack orchestration app that turns one complex prompt into a dependency-aware execution plan, routes each subtask to a cost-conscious model tier, validates outputs, escalates when necessary, composes a final answer, and keeps a persistent cost/savings history.
 
+> **Note:** Tokenwise was previously deployed on Railway (see `railway.toml`, `Dockerfile`, `start.sh`). That deployment was taken down in November 2026; run it locally using the instructions below.
+
 The current product includes:
 
 - A FastAPI backend with live WebSocket streaming
