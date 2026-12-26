@@ -10,7 +10,7 @@ export function duration(seconds: number) {
 export const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
-const NAMES: Record<string, string> = { 'gpt-4o': 'GPT-4o', 'gpt-4o-mini': 'GPT-4o mini' }
+const NAMES: Record<string, string> = { 'gpt-4o': 'GPT-4o', 'gpt-4o-mini': 'GPT-4o mini', 'gpt-6-luna': 'GPT-6 Luna', 'gpt-6.2-sol': 'GPT-6.2 Sol', 'gpt-6.3-astra': 'GPT-6.3 Astra' }
 /** claude-sonnet-5-6 → Sonnet 5.6; claude-opus-4-1-20250805 → Opus 4.1; claude-3-5-haiku-20241022 → Haiku 3.5. */
 export function modelName(id: string) {
   const version = /^claude-(?:([a-z]+)-(\d+)(?:-(\d{1,2}))?|(\d+)(?:-(\d{1,2}))?-([a-z]+))(?:-\d{8})?$/.exec(id)

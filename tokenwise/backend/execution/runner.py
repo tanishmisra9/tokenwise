@@ -8,12 +8,8 @@ from tokenwise.backend.config import Settings
 from tokenwise.backend.models.schemas import LLMResponse, Provider, TokenUsage
 
 
-# Claude's thinking counts toward max_tokens, so short replies need room on top of their own length.
-CLAUDE_THINKING_ROOM = 4_000
-
-
-def reply_limit(provider: Provider, reply_tokens: int) -> int:
-    return reply_tokens + CLAUDE_THINKING_ROOM if provider == Provider.ANTHROPIC else reply_tokens
+# Thinking counts toward the output limit on both providers, so short replies need room on top of their own length.
+THINKING_ROOM = 4_000
 
 
 class LLMRunner:
@@ -29,7 +25,6 @@ class LLMRunner:
         system_prompt: str,
         user_prompt: str,
         max_output_tokens: int = 900,
-        temperature: float = 0.2,
         json_mode: bool = False,
     ) -> LLMResponse:
         async def invoke_once() -> LLMResponse:
@@ -39,7 +34,6 @@ class LLMRunner:
                     system_prompt=system_prompt,
                     user_prompt=user_prompt,
                     max_output_tokens=max_output_tokens,
-                    temperature=temperature,
                     json_mode=json_mode,
                 )
             return await self._call_anthropic(
@@ -65,29 +59,19 @@ class LLMRunner:
         system_prompt: str,
         user_prompt: str,
         max_output_tokens: int,
-        temperature: float,
         json_mode: bool,
     ) -> LLMResponse:
         if not self.settings.openai_api_key:
             raise RuntimeError("OPENAI_API_KEY is required.")
 
-        is_o1_family = model_id.startswith("o1")
-
-        if is_o1_family:
-            messages = [{"role": "user", "content": f"{system_prompt}\n\n{user_prompt}"}]
-        else:
-            messages = [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ]
-
         payload = {
             "model": model_id,
-            "messages": messages,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
             "max_completion_tokens": max_output_tokens,
         }
-        if not is_o1_family:
-            payload["temperature"] = temperature
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
 
@@ -104,7 +88,8 @@ class LLMRunner:
         latency_ms = int((time.perf_counter() - start) * 1000)
         response.raise_for_status()
         body = response.json()
-        content = body["choices"][0]["message"]["content"]
+        choice = body["choices"][0]
+        content = choice["message"]["content"]
         usage = body.get("usage", {})
         return LLMResponse(
             output_text=content or "",
@@ -113,6 +98,7 @@ class LLMRunner:
                 output=int(usage.get("completion_tokens", 0)),
             ),
             latency_ms=latency_ms,
+            stop_reason=choice.get("finish_reason"),
         )
 
     async def _call_anthropic(

@@ -3,13 +3,12 @@
 - **Use Python 3.12.** `agents/composer.py` has a backslash inside an f-string expression, a syntax error on 3.11, although `pyproject.toml` allows 3.11. Set up with `uv sync --python 3.12`; CI does the same.
 - **A broken Claude route can look healthy.** A failed provider call falls back to the other provider at the same tier, so runs still complete. Check `attempts_json` in the history database for Claude attempts with an `error`, not just the run status.
 - **Model settings override the defaults in `config.py`.** `TOKENWISE_*_MODEL_ID` in `.env` or the host wins. Prices stay tied to the tier, so changing only the ID gives wrong costs.
-- **The current Claude defaults reject non-default `temperature`** with a 400. `generate` accepts it for OpenAI only.
-- **Claude thinking counts toward `max_tokens`** and is on by default. `LLMResponse.cut_short` marks truncated or refused replies; worker subtasks skip the validator and the same-model retry for these. At Tier 3 such a reply goes to the other provider once, then the piece fails. The planner, validator and composer do not check it; on Claude they get `CLAUDE_THINKING_ROOM` extra tokens (`runner.py`) instead. The OpenAI route never sets it.
+- **Never send `temperature`.** The current models of both providers reject it with a 400.
+- **Thinking counts toward the output limit** and is on by default for both providers. `LLMResponse.cut_short` marks truncated or refused replies; worker subtasks skip the validator and the same-model retry for these. At Tier 3 such a reply goes to the other provider once, then the piece fails. The planner, validator and composer do not check it; they get `THINKING_ROOM` extra tokens (`runner.py`) instead.
 - **In `_execute_subtask`, the attempt is recorded before validation.** Anything that raises later reaches the `except` block with the attempt already in the list, so do not append it blindly.
 - **Order of checks after a reply:** latency cutoff, budget lock, cut-short, validator. A slow cut-off reply therefore switches provider, and a budget-locked one is accepted as degraded.
 - **A local `.env` can pin retired models.** It silently wins over new defaults in `config.py`. The eval refuses to run until such overrides are removed.
-- **OpenAI model expiry** (OpenAI docs, read 2026-12-26, not confirmed by a live call): `o1` shut down 2026-10-23; `gpt-4o` and `gpt-4o-mini` shut down 2027-01-14. The planner, validator and composer use the last two.
-- **Replacing them is more than new IDs** (same source). Candidates, input/output per million tokens: `gpt-6-luna` $0.10/$0.50, `gpt-6.2-sol` $2/$10, `gpt-6.3-astra` $8/$40. They reason by default, so `temperature` must be dropped, as `_call_openai` now does only for `o1`, and small limits such as the validator's 250 tokens need room (`reply_limit`). Prices in `config.py` must change too. JSON mode on these models is unconfirmed.
+- **OpenAI models:** `gpt-6-luna` (Tier 1 and the validator), `gpt-6.2-sol` (Tier 2, planner, composer), `gpt-6.3-astra` (Tier 3). All three answered on the live API on 2026-12-26, including JSON mode on the first two. `o1` is dead (a live call returned 404), and `gpt-4o` and `gpt-4o-mini` stop on 2027-01-14.
 - **Verify:** `uv run pytest`. All model calls are mocked, so the suite cannot show that a model ID or request parameter works on the live API.
 
 ## Frontend (`frontend/`)
@@ -36,3 +35,6 @@
 - **Code tasks need Docker running** with `python:3.12-slim`; otherwise they stay ungraded, not failed.
 - **Tasks and graders:** each task in `evals/tasks.json` has a reference answer that must pass, and tests feed in deliberate mistakes that must fail.
 - **Results are tied to a hash of the backend code.** After an app change, use a new `--out` name.
+- **First full result (2026-12-26, 24 tasks run twice, `o1` already dead):** passes 37/48 for Tokenwise, 45/48 for one Opus 5.6 call, 47/48 for one Sonnet 5.6 call. Cost per run $0.047, $0.011 and $0.006. Two identical Tokenwise passes differed by 12 points, so ignore gaps under about 14.
+- **The validator can fail a run over a correct piece.** It never sees the original task or the other pieces, so it rejected a correct merged config three times in a row (`json-config`). For the same reason, the final check misses broken word limits.
+- **Hidden code tests run in a copy of the answer's namespace.** Sharing it let the tests' own imports overwrite names the answer used, which failed correct code.

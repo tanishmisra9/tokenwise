@@ -392,7 +392,6 @@ class TokenwiseCoordinator:
                                 feedback,
                             ),
                             max_output_tokens=tier_output_tokens,
-                            temperature=0.2,
                             json_mode=subtask_result.subtask.output_format.value == "json" and route.provider == Provider.OPENAI,
                         ),
                         timeout=timeout_seconds,

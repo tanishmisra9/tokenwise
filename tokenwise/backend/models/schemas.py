@@ -178,7 +178,7 @@ class LLMResponse(BaseModel):
     @property
     def cut_short(self) -> bool:
         """The reply is not a finished answer, whatever text it holds."""
-        return self.stop_reason in ("max_tokens", "refusal")
+        return self.stop_reason in ("max_tokens", "refusal", "length", "content_filter")
 
 
 class SubTaskAttempt(BaseModel):

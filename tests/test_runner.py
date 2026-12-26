@@ -50,7 +50,6 @@ async def generate(runner: LLMRunner, provider: Provider, model_id: str):
         model_id=model_id,
         system_prompt="system",
         user_prompt="user",
-        temperature=0.2,
     )
 
 
@@ -64,12 +63,28 @@ async def test_anthropic_request_has_no_temperature(http_runner):
     assert not response.cut_short
 
 
-async def test_openai_request_still_has_temperature(http_runner):
-    runner, sent = http_runner({"choices": [{"message": {"content": "done"}}], "usage": {}})
+def openai_reply(text: str | None, finish_reason: str) -> dict:
+    return {"choices": [{"message": {"content": text}, "finish_reason": finish_reason}], "usage": {}}
 
-    await generate(runner, Provider.OPENAI, "gpt-4o-mini")
 
-    assert sent[0]["temperature"] == 0.2
+async def test_openai_request_has_no_temperature(http_runner):
+    runner, sent = http_runner(openai_reply("done", "stop"))
+
+    response = await generate(runner, Provider.OPENAI, "gpt-6-luna")
+
+    assert "temperature" not in sent[0]
+    assert [message["role"] for message in sent[0]["messages"]] == ["system", "user"]
+    assert not response.cut_short
+
+
+@pytest.mark.parametrize("finish_reason", ["length", "content_filter"])
+async def test_empty_cut_short_openai_reply_is_not_resent(http_runner, finish_reason):
+    runner, sent = http_runner(openai_reply(None, finish_reason))
+
+    response = await generate(runner, Provider.OPENAI, "gpt-6-luna")
+
+    assert len(sent) == 1
+    assert response.cut_short
 
 
 @pytest.mark.parametrize("stop_reason", ["refusal", "max_tokens"])
@@ -90,28 +105,28 @@ async def test_ordinary_empty_anthropic_reply_is_resent_once(http_runner):
     assert len(sent) == 2
 
 
-def test_default_claude_models_and_prices(monkeypatch):
+@pytest.mark.parametrize("provider, expected", [
+    ("anthropic", [("claude-haiku-5-5", 0.10, 0.50), ("claude-sonnet-5-6", 2.00, 10.00), ("claude-opus-5-6", 4.00, 20.00)]),
+    ("openai", [("gpt-6-luna", 0.10, 0.50), ("gpt-6.2-sol", 2.00, 10.00), ("gpt-6.3-astra", 8.00, 40.00)]),
+])
+def test_default_models_and_prices(monkeypatch, provider, expected):
     for tier in (1, 2, 3):
-        monkeypatch.delenv(f"TOKENWISE_ANTHROPIC_TIER{tier}_MODEL_ID", raising=False)
+        monkeypatch.delenv(f"TOKENWISE_{provider.upper()}_TIER{tier}_MODEL_ID", raising=False)
     registry = build_model_registry(Settings(_env_file=None))
 
     assert [
         (
-            registry[f"tier{tier}_anthropic"].model_id,
-            registry[f"tier{tier}_anthropic"].pricing.input_per_million,
-            registry[f"tier{tier}_anthropic"].pricing.output_per_million,
+            registry[f"tier{tier}_{provider}"].model_id,
+            registry[f"tier{tier}_{provider}"].pricing.input_per_million,
+            registry[f"tier{tier}_{provider}"].pricing.output_per_million,
         )
         for tier in (1, 2, 3)
-    ] == [
-        ("claude-haiku-5-5", 0.10, 0.50),
-        ("claude-sonnet-5-6", 2.00, 10.00),
-        ("claude-opus-5-6", 4.00, 20.00),
-    ]
+    ] == expected
 
 
-@pytest.mark.parametrize("provider, room", [(Provider.OPENAI, 0), (Provider.ANTHROPIC, 4_000)])
-async def test_short_replies_leave_claude_room_to_think(
-    mock_runner, llm_response_factory, plan_factory, subtask_factory, provider, room
+@pytest.mark.parametrize("provider", list(Provider))
+async def test_short_replies_leave_room_to_think(
+    mock_runner, llm_response_factory, plan_factory, subtask_factory, provider
 ):
     mock_runner.queue_response(llm_response_factory(plan_factory().model_dump_json()))
     mock_runner.queue_response(llm_response_factory('{"passed": true, "reason": ""}'))
@@ -123,4 +138,4 @@ async def test_short_replies_leave_claude_room_to_think(
     await ComposerAgent(mock_runner, provider, "m").compose("task", [])
 
     limits = [call.kwargs["max_output_tokens"] for call in mock_runner.generate.await_args_list]
-    assert limits == [1_000 + room, 250 + room, 1_200 + room]
+    assert limits == [5_000, 4_250, 5_200]

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 
-from tokenwise.backend.execution.runner import LLMRunner, reply_limit
+from tokenwise.backend.execution.runner import THINKING_ROOM, LLMRunner
 from tokenwise.backend.models.schemas import OutputFormat, Provider, RoutingHint, SubTask, ValidationResult
 from tokenwise.backend.utils import extract_json_payload
 
@@ -125,8 +125,7 @@ class ValidatorAgent:
                 f"Expected output format: {output_format.value}\n\n"
                 f"Candidate output:\n{output_text}"
             ),
-            max_output_tokens=reply_limit(self.provider, 250),
-            temperature=0.0,
+            max_output_tokens=250 + THINKING_ROOM,
             json_mode=True,
         )
         payload = extract_json_payload(response.output_text)

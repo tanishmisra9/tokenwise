@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from tokenwise.backend.execution.runner import LLMRunner, reply_limit
+from tokenwise.backend.execution.runner import THINKING_ROOM, LLMRunner
 from tokenwise.backend.models.schemas import Provider, SubTaskResult
 
 
@@ -41,7 +41,6 @@ class ComposerAgent:
                 f"Subtask outputs in dependency order:\n\n{'\n\n'.join(ordered_outputs)}"
                 f"{revision_block}"
             ),
-            max_output_tokens=reply_limit(self.provider, 1_200),
-            temperature=0.2,
+            max_output_tokens=1_200 + THINKING_ROOM,
         )
         return response.output_text.strip()

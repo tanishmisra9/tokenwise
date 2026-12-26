@@ -4,7 +4,7 @@ import type { Provider, Tier } from './api'
 /* A made-up run in the backend's own event format, so the sample goes through the same code as a real run.
    The task, the figures and the answer are invented, and the page says so. */
 const MODEL: Record<Provider, [string, string, string]> = {
-  openai: ['gpt-4o-mini', 'gpt-4o', 'o1'],
+  openai: ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.3-astra'],
   anthropic: ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'],
 }
 const events: RunEvent[] = []

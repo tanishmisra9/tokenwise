@@ -492,7 +492,7 @@ wheels = [
 
 [[package]]
 name = "tokenwise"
-version = "3.0.0"
+version = "3.0.1"
 source = { editable = "." }
 dependencies = [
     { name = "aiofiles" },

@@ -1,5 +1,13 @@
 [
   {
+    "version": "3.0.1",
+    "date": "2026-12-26",
+    "changes": [
+      "OpenAI calls use current models: GPT-6 Luna, GPT-6.2 Sol and GPT-6.3 Astra. The old ones have shut down or will on January 14, 2027.",
+      "OpenAI replies that are cut off now move to another model, as Claude's already did."
+    ]
+  },
+  {
     "version": "3.0.0",
     "date": "2026-12-26",
     "changes": [

@@ -96,8 +96,8 @@ it('names the failed piece by its letter', () => {
 })
 
 it('writes names, prices and reasons plainly', () => {
-  expect(['claude-sonnet-5-6', 'claude-opus-4-1-20250805', 'claude-sonnet-4-20250514', 'claude-3-5-haiku-20241022', 'gpt-4o', 'o1', 'new-model'].map(modelName)).toEqual(
-    ['Sonnet 5.6', 'Opus 4.1', 'Sonnet 4', 'Haiku 3.5', 'GPT-4o', 'o1', 'new-model'])
+  expect(['claude-sonnet-5-6', 'claude-opus-4-1-20250805', 'claude-sonnet-4-20250514', 'claude-3-5-haiku-20241022', 'gpt-4o', 'o1', 'gpt-6.2-sol', 'new-model'].map(modelName)).toEqual(
+    ['Sonnet 5.6', 'Opus 4.1', 'Sonnet 4', 'Haiku 3.5', 'GPT-4o', 'o1', 'GPT-6.2 Sol', 'new-model'])
   expect([0, 0.00001, 0.0004, 0.19, 6.294].map(money)).toEqual(['$0', 'under $0.0001', '$0.0004', '$0.190', '$6.29'])
   expect(plainReason('Subtask task_2 timed out after 15.0s at Tier 1.')).toBe('No reply within the 15 second limit.')
 })

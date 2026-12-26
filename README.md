@@ -145,9 +145,9 @@ The most important settings are documented in [.env.example](.env.example).
 ### Model configuration
 
 - `TOKENWISE_META_AGENT_PROVIDER` default `openai`
-- `TOKENWISE_OPENAI_TIER1_MODEL_ID` default `gpt-4o-mini`
-- `TOKENWISE_OPENAI_TIER2_MODEL_ID` default `gpt-4o`
-- `TOKENWISE_OPENAI_TIER3_MODEL_ID` default `o1`
+- `TOKENWISE_OPENAI_TIER1_MODEL_ID` default `gpt-6-luna`
+- `TOKENWISE_OPENAI_TIER2_MODEL_ID` default `gpt-6.2-sol`
+- `TOKENWISE_OPENAI_TIER3_MODEL_ID` default `gpt-6.3-astra`
 - `TOKENWISE_ANTHROPIC_TIER1_MODEL_ID` default `claude-haiku-5-5`
 - `TOKENWISE_ANTHROPIC_TIER2_MODEL_ID` default `claude-sonnet-5-6`
 - `TOKENWISE_ANTHROPIC_TIER3_MODEL_ID` default `claude-opus-5-6`

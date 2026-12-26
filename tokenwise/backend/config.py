@@ -39,9 +39,9 @@ class Settings(BaseSettings):
     anthropic_base_url: str = Field(default="https://api.anthropic.com/v1", alias="TOKENWISE_ANTHROPIC_BASE_URL")
     meta_agent_provider: Provider = Field(default=Provider.OPENAI, alias="TOKENWISE_META_AGENT_PROVIDER")
 
-    openai_tier1_model_id: str = Field(default="gpt-4o-mini", alias="TOKENWISE_OPENAI_TIER1_MODEL_ID")
-    openai_tier2_model_id: str = Field(default="gpt-4o", alias="TOKENWISE_OPENAI_TIER2_MODEL_ID")
-    openai_tier3_model_id: str = Field(default="o1", alias="TOKENWISE_OPENAI_TIER3_MODEL_ID")
+    openai_tier1_model_id: str = Field(default="gpt-6-luna", alias="TOKENWISE_OPENAI_TIER1_MODEL_ID")
+    openai_tier2_model_id: str = Field(default="gpt-6.2-sol", alias="TOKENWISE_OPENAI_TIER2_MODEL_ID")
+    openai_tier3_model_id: str = Field(default="gpt-6.3-astra", alias="TOKENWISE_OPENAI_TIER3_MODEL_ID")
     anthropic_tier1_model_id: str = Field(
         default="claude-haiku-5-5",
         alias="TOKENWISE_ANTHROPIC_TIER1_MODEL_ID",
@@ -88,29 +88,29 @@ def build_model_registry(settings: Settings) -> dict[str, ModelProfile]:
     return {
         "tier1_openai": ModelProfile(
             alias="tier1_openai",
-            display_name="GPT-4o mini",
+            display_name="GPT-6 Luna",
             provider=Provider.OPENAI,
             tier=1,
             model_id=settings.openai_tier1_model_id,
-            pricing=TokenPricing(input_per_million=0.15, output_per_million=0.60),
+            pricing=TokenPricing(input_per_million=0.10, output_per_million=0.50),
             capability_flags=["cheap", "general", "fast"],
         ),
         "tier2_openai": ModelProfile(
             alias="tier2_openai",
-            display_name="GPT-4o",
+            display_name="GPT-6.2 Sol",
             provider=Provider.OPENAI,
             tier=2,
             model_id=settings.openai_tier2_model_id,
-            pricing=TokenPricing(input_per_million=2.50, output_per_million=10.00),
+            pricing=TokenPricing(input_per_million=2.00, output_per_million=10.00),
             capability_flags=["general", "synthesis", "balanced"],
         ),
         "tier3_openai": ModelProfile(
             alias="tier3_openai",
-            display_name="o1",
+            display_name="GPT-6.3 Astra",
             provider=Provider.OPENAI,
             tier=3,
             model_id=settings.openai_tier3_model_id,
-            pricing=TokenPricing(input_per_million=15.00, output_per_million=60.00),
+            pricing=TokenPricing(input_per_million=8.00, output_per_million=40.00),
             capability_flags=["reasoning", "escalation", "high_confidence"],
         ),
         "tier1_anthropic": ModelProfile(
