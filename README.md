@@ -2,7 +2,7 @@
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue) ![Python](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white) ![React](https://img.shields.io/badge/React-20232A?logo=react&logoColor=61DAFB) [![CI](https://github.com/tanishmisra9/tokenwise/actions/workflows/ci.yml/badge.svg)](https://github.com/tanishmisra9/tokenwise/actions/workflows/ci.yml)
 
-Tokenwise is a full-stack orchestration app that answers a task with one model call, brings in another provider or a stronger model only when that call fails, writes very long answers in sections, and keeps a history of what every run did and cost.
+Tokenwise is a full-stack app that answers a task with one model call, brings in another provider or a stronger model only when that call fails, writes very long answers in sections, and keeps a history of what every run did and cost.
 
 > **Note:** Tokenwise was previously deployed on Railway (see `railway.toml`, `Dockerfile`, `start.sh`). That deployment was taken down in November 2026; run it locally using the instructions below.
 
