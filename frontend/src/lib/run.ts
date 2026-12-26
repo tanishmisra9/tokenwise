@@ -12,9 +12,10 @@ export const RUN_EDGES = {
 } as const
 export const PIECE_EDGES = {
   waiting: ['running', 'skipped'],
-  running: ['accepted', 'degraded', 'failed', 'stopped'],
+  running: ['accepted', 'degraded', 'split', 'failed', 'stopped'],
   accepted: [],
   degraded: [],
+  split: [], // cut off for length; the pieces after it carry the answer
   failed: [],
   stopped: [],
   skipped: [],
@@ -28,7 +29,7 @@ export function move<S extends string>(edges: Record<S, readonly string[]>, from
   return edges[from].includes(to) ? to : null
 }
 
-// 'short' = the check rejected the reply; 'error' = no usable reply (timeout, provider error, too slow).
+// 'short' = the reply ran out of room or, before 3.1.0, was rejected by a check; 'error' = no usable reply.
 export type Outcome = 'running' | 'accepted' | 'degraded' | 'short' | 'error' | 'stopped'
 export type Attempt = {
   tier: Tier
@@ -74,6 +75,9 @@ const newPiece = (s: ApiSubtask, i: number, planned: Route): Piece => ({
   id: s.id, letter: letter(i), name: s.description, deps: s.depends_on, status: 'waiting', planned, attempts: [], output: '',
 })
 
+const plannedPieces = (p: Record<string, any>, from: number): Piece[] =>
+  p.subtasks.map((s: ApiSubtask, i: number) => newPiece(s, from + i, p.routes.find((r: any) => r.subtask_id === s.id)))
+
 /** Applies one live event. Events that ask for a change that isn't allowed leave the run as it was. */
 export function applyEvent(run: Run, e: RunEvent): Run {
   const p = e.payload
@@ -83,9 +87,7 @@ export function applyEvent(run: Run, e: RunEvent): Run {
   }
   if (e.event === 'run_started') return toRun('planning', { task: p.task, startedAt: e.timestamp })
   if (e.event === 'plan_ready')
-    return toRun('running', {
-      pieces: p.subtasks.map((s: ApiSubtask, i: number) => newPiece(s, i, p.routes.find((r: any) => r.subtask_id === s.id))),
-    })
+    return toRun('running', { pieces: plannedPieces(p, 0) })
   if (e.event === 'run_completed') return toRun('completed', { answer: p.final_output ?? '', stats: p.run_stats, endedAt: e.timestamp })
   if (e.event === 'run_failed') {
     const stopped = p.error === STOPPED
@@ -108,9 +110,15 @@ export function applyEvent(run: Run, e: RunEvent): Run {
       // A budget lock changes the plan of a piece that has not started; every other move ends an attempt.
       if (x.status === 'waiting') return { ...x, planned: p.to_route }
       if (x.status !== 'running') return x
-      const outcome = p.action === 'provider_fallback' ? 'error' : 'short'
-      return { ...x, attempts: last(x, { outcome, reason: p.reason, seconds: between(x.attempts.at(-1)!.startedAt, e.timestamp) }) }
+      return { ...x, attempts: last(x, { outcome: 'error', reason: p.reason, seconds: between(x.attempts.at(-1)!.startedAt, e.timestamp) }) }
     })
+  if (e.event === 'task_split') {
+    const whole = run.pieces.find((x) => x.id === p.subtask_id)
+    const status = whole && move(PIECE_EDGES, whole.status, 'split')
+    if (!status) return run
+    const next = edit((x) => ({ ...x, status, attempts: last(x, { outcome: 'short', reason: p.reason, seconds: p.latency_ms / 1000, cost: p.cost_usd }) }))
+    return { ...next, stats: p.run_stats, pieces: [...next.pieces, ...plannedPieces(p, run.pieces.length)] }
+  }
   if (e.event === 'subtask_completed') {
     const done = p.degraded ? 'degraded' : 'accepted'
     const next = edit((x) => {
@@ -147,16 +155,18 @@ export function fromSaved(s: SavedRun): Run {
     pieces: s.subtask_results.map((r, i) => {
       const degraded = r.status === 'completed_degraded'
       const status: PieceStatus =
-        r.status === 'completed' ? 'accepted' : degraded ? 'degraded' : r.status === 'failed' ? 'failed' : r.attempts.length ? 'stopped' : 'skipped'
+        r.status === 'completed' ? 'accepted' : degraded ? 'degraded' : r.status === 'split' ? 'split' : r.status === 'failed' ? 'failed' : r.attempts.length ? 'stopped' : 'skipped'
       return {
         ...newPiece(r.subtask, i, r.route),
         status,
         output: r.final_output ?? '',
-        attempts: r.attempts.map((a) => ({
+        attempts: r.attempts.map((a, n) => ({
           tier: a.tier,
           provider: a.provider,
           model: a.model_id,
-          outcome: a.error ? 'error' : a.validation ? (a.validation.passed ? 'accepted' : 'short') : degraded ? 'degraded' : 'stopped',
+          outcome: a.error ? (status === 'split' && n === r.attempts.length - 1 ? 'short' : 'error')
+            : a.validation ? (a.validation.passed ? 'accepted' : 'short') // checks ended with 3.1.0
+            : status === 'accepted' || status === 'degraded' ? status : 'stopped',
           reason: a.error ?? (a.validation && !a.validation.passed ? a.validation.reason : ''),
           startedAt: a.started_at,
           seconds: a.latency_ms ? a.latency_ms / 1000 : a.completed_at ? between(a.started_at, a.completed_at) : null,

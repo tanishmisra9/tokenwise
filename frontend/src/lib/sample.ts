@@ -10,55 +10,44 @@ const MODEL: Record<Provider, [string, string, string]> = {
 const events: RunEvent[] = []
 let clock = Date.parse('2026-12-01T10:00:00Z')
 let spent = 0
-let saved = 0
 const emit = (event: string, payload: object, seconds = 0) => {
   clock += seconds * 1000
   events.push({ event, run_id: 'sample', timestamp: new Date(clock).toISOString(), payload })
 }
 const route = (tier: Tier, provider: Provider) => ({ tier, provider, model_id: MODEL[provider][tier - 1] })
-const piece = (id: string, description: string, depends_on: string[], routing_hint: string) => ({ id, description, depends_on, routing_hint })
+const plan = (names: [string, string, string[]][], tier: Tier, provider: Provider) => ({
+  subtasks: names.map(([id, description, depends_on]) => ({ id, description, depends_on, routing_hint: '' })),
+  routes: names.map(([subtask_id]) => ({ subtask_id, ...route(tier, provider) })),
+})
+const stats = () => ({ actual_cost_usd: spent, planning_cost_usd: 0.004, counts_every_call: true })
 const start = (subtask_id: string, tier: Tier, provider: Provider) =>
   emit('subtask_started', { subtask_id, tier, provider, model: MODEL[provider][tier - 1] }, 0.1)
-const up = (subtask_id: string, seconds: number, tier: Tier, provider: Provider, reason: string) =>
-  emit('subtask_escalated', { subtask_id, action: 'tier_up', reason, to_route: route(tier, provider) }, seconds)
-const done = (subtask_id: string, seconds: number, cost_usd: number, savedHere: number, output: string) => {
+const next = (subtask_id: string, seconds: number, action: string, tier: Tier, provider: Provider, reason: string) =>
+  emit('subtask_escalated', { subtask_id, action, reason, to_route: route(tier, provider) }, seconds)
+const done = (subtask_id: string, seconds: number, cost_usd: number, output: string) => {
   spent += cost_usd
-  saved += savedHere
   emit('subtask_completed', { subtask_id, output, cost_usd, latency_ms: seconds * 1000, run_stats: stats() }, seconds)
 }
-const stats = () => ({ actual_cost_usd: spent, saved_usd: saved, savings_pct: (saved / (spent + saved)) * 100 })
 
-emit('run_started', { task: 'Compare three ways to add search to a small online shop' })
-emit('plan_ready', {
-  subtasks: [
-    piece('needs', 'List what shoppers need from search', [], 'instruction_following'),
-    piece('costs', 'Compare the running costs of each option', [], 'general_reasoning'),
-    piece('effort', 'Judge how hard each option is to build', ['needs'], 'general_reasoning'),
-    piece('table', 'Write the comparison table', ['needs', 'costs'], 'structured_output'),
-    piece('advice', 'Recommend one option', ['effort', 'table'], 'creative_synthesis'),
-  ],
-  routes: [
-    { subtask_id: 'needs', ...route(1, 'anthropic') }, { subtask_id: 'costs', ...route(2, 'openai') }, { subtask_id: 'effort', ...route(1, 'openai') },
-    { subtask_id: 'table', ...route(1, 'anthropic') }, { subtask_id: 'advice', ...route(2, 'anthropic') },
-  ],
-}, 3)
-start('needs', 1, 'anthropic')
-start('costs', 2, 'openai')
-done('needs', 4, 0.0004, 0.0156, 'Shoppers need spelling help, filters and quick results.')
-done('costs', 2, 0.008, 0.024, 'A hosted service costs the most each month; the shop’s own database costs the least.')
-start('effort', 1, 'openai')
-start('table', 1, 'anthropic')
-up('effort', 4, 2, 'openai', 'The third option is missing.')
-start('effort', 2, 'openai')
-up('table', 1, 2, 'anthropic', 'The table has no cost column.')
-start('table', 2, 'anthropic')
-up('effort', 7, 3, 'openai', 'The build effort is given but never explained.')
-start('effort', 3, 'openai')
-done('table', 1, 0.009, 0.009, 'A table comparing the three options by cost, effort and fit.')
-done('effort', 14, 0.038, 0, 'The database option takes days; the other two take weeks.')
-start('advice', 2, 'anthropic')
-done('advice', 9, 0.011, 0.011, 'Start with the database the shop already has.')
-emit('run_completed', { final_output: 'Start with the search built into the database the shop already has.', run_stats: stats() }, 6)
+emit('run_started', { task: 'Write a full staff handbook for a small online shop' })
+emit('plan_ready', plan([['task', 'The whole task', []]], 2, 'anthropic'))
+start('task', 2, 'anthropic')
+spent = 0.16 + 0.004
+emit('task_split', {
+  subtask_id: 'task', reason: 'Reply was cut short (stop_reason=max_tokens).', cost_usd: 0.16, latency_ms: 108_000, run_stats: stats(),
+  ...plan([['one', 'Orders, stock and packing', ['task']], ['two', 'Returns and customer messages', ['one']], ['three', 'Safety, holidays and pay', ['two']]], 2, 'anthropic'),
+}, 111)
+start('one', 2, 'anthropic')
+done('one', 52, 0.078, 'How an order moves from the screen to the van.')
+start('two', 2, 'anthropic')
+next('two', 2, 'provider_fallback', 2, 'openai', 'The service was overloaded.')
+start('two', 2, 'openai')
+next('two', 3, 'tier_up', 3, 'openai', 'The service was overloaded.')
+start('two', 3, 'openai')
+done('two', 64, 0.29, 'What to say when a parcel is late, and how to take one back.')
+start('three', 2, 'anthropic')
+done('three', 47, 0.071, 'Lifting, breaks, booking time off and pay dates.')
+emit('run_completed', { final_output: 'The three sections, joined in order.', run_stats: stats() }, 0.1)
 
 export const SAMPLE_STEPS = events.length
 export const sampleAt = (steps: number): Run => events.slice(0, steps).reduce(applyEvent, emptyRun('sample'))

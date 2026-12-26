@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tokenwise"
-version = "3.0.1"
+version = "3.1.0"
 description = "Agentic task orchestration MVP with tiered model routing and live cost tracking."
 readme = "README.md"
 requires-python = ">=3.11"

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { duration, modelName, money, nextMove, PIECE, plainReason, plural, PROVIDER } from '../lib/format'
 import { isOver, type Piece, type Run } from '../lib/run'
 import { Legend, RouteMap, type Pick } from './RouteMap'
@@ -52,8 +52,9 @@ function Detail({ run, piece, index, onPick }: { run: Run; piece: Piece; index: 
       {after && <p className="mt-2.5">{nextMove(attempt, after)}</p>}
       {attempt.outcome === 'running' && <p className="mt-2.5">Working on it now.{before?.reason && <> The last try didn’t work: <b className="[overflow-wrap:anywhere]">{plainReason(before.reason)}</b></>}</p>}
       {attempt.outcome === 'accepted' && <p className="mt-2.5">{index ? `Accepted on attempt ${index + 1}.` : 'Accepted on the first try.'}</p>}
-      {attempt.outcome === 'degraded' && <p className="mt-2.5">Accepted without a check, because the run had reached its budget.</p>}
-      {attempt.outcome === 'stopped' && <p className="mt-2.5">The run ended before this attempt was checked.</p>}
+      {piece.status === 'split' && !after && <p className="mt-2.5">The task was then split into sections.</p>}
+      {attempt.outcome === 'degraded' && <p className="mt-2.5">Written by the cheapest tier, because the run had reached its budget.</p>}
+      {attempt.outcome === 'stopped' && <p className="mt-2.5">The run ended before this attempt was accepted.</p>}
       <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 [&_dt]:text-soft">
         <dt>Attempt</dt><dd>{index + 1} of {piece.attempts.length}</dd>
         <dt>Time</dt><dd>{attempt.outcome === 'running' ? (live ? `${duration(elapsed)} so far` : 'Running') : attempt.seconds === null ? 'Not recorded' : duration(attempt.seconds)}</dd>
@@ -65,7 +66,8 @@ function Detail({ run, piece, index, onPick }: { run: Run; piece: Piece; index: 
           {go(index + 1, !!after, 'Next', 'Show what was tried after this')}
         </div>
       )}
-      {piece.output && !after && (
+      {/* A one-piece run repeats its answer here, unless it was stopped and has no answer. */}
+      {piece.output && !after && (run.pieces.length > 1 || !run.answer) && (
         <details className="mt-5">
           <summary className="link min-h-8" data-tip="Open or close the text this piece handed on">What this piece wrote</summary>
           <p className="mt-2 max-h-72 overflow-auto bg-band p-3 text-[15px] whitespace-pre-wrap [overflow-wrap:anywhere]" tabIndex={0}>{piece.output}</p>
@@ -81,7 +83,8 @@ export function RunView({ run, children, list = true }: { run: Run; children?: R
   const valid = picked && run.pieces.some((p) => p.id === picked.piece && picked.index < Math.max(1, p.attempts.length))
   const pick = valid ? picked : suggest(run)
   const piece = run.pieces.find((p) => p.id === pick?.piece)
-  const route = (p: Piece) => p.attempts.map((a) => `T${a.tier} ${modelName(a.model)}`.replaceAll(' ', '\u00a0')).filter((x, i, all) => x !== all[i - 1])
+  const unanswered = run.pieces.some((p) => p.attempts.some((a) => a.cost === null))
+  const route = (p: Piece) => p.attempts.map((a) => `T${a.tier} ${modelName(a.model)}`).filter((x, i, all) => x !== all[i - 1])
 
   return (
     <>
@@ -108,17 +111,23 @@ export function RunView({ run, children, list = true }: { run: Run; children?: R
                   <tr key={p.id} className={p.id === pick?.piece ? 'selected' : ''}>
                     <td className="font-bold">{p.letter}</td>
                     <td><button type="button" className="link" data-tip="Show this piece’s route on the map" onClick={() => setPicked({ piece: p.id, index: Math.max(0, p.attempts.length - 1) })}>{p.name}</button></td>
-                    <td>{route(p).join(' → ') || 'Not started'}</td>
+                    <td>{route(p).map((name, i) => <Fragment key={i}>{i > 0 && ' → '}<span className="whitespace-nowrap">{name}</span></Fragment>)}{!p.attempts.length && 'Not started'}</td>
                     <td>{PIECE[p.status]}{p.attempts.length > 1 && `, ${p.attempts.length} attempts`}</td>
                     <td className="num">{seconds > 0 && duration(seconds)}</td>
                     <td className="num">{cost > 0 && money(cost)}</td>
                   </tr>
                 )
               })}
+              {!!run.stats?.planning_cost_usd && <tr><td /><td>Planning the sections</td><td /><td /><td /><td className="num">{money(run.stats.planning_cost_usd)}</td></tr>}
             </tbody>
-            {run.stats && <tfoot><tr><td /><td>Total for worker calls</td><td /><td /><td /><td className="num">{money(run.stats.actual_cost_usd)}</td></tr></tfoot>}
+            {run.stats && (
+              <tfoot>
+                <tr><td /><td>{run.stats.counts_every_call ? 'Total' : 'Total for worker calls'}</td><td /><td /><td /><td className="num">{money(run.stats.actual_cost_usd)}</td></tr>
+              </tfoot>
+            )}
           </table>
-          <p className="mt-2.5 max-w-[70ch] text-soft">Planning, checking and combining also cost money, but Tokenwise doesn’t record those calls. The real total is higher.</p>
+          {run.stats && !run.stats.counts_every_call && <p className="mt-2.5 max-w-[70ch] text-soft">This run was made before version 3.1, which began to record every call. Planning, checking and combining also cost money, so the real total was higher.</p>}
+          {isOver(run.status) && unanswered && <p className="mt-2.5 max-w-[70ch] text-soft">A call that got no reply has no recorded cost, but the provider may still charge for it.</p>}
         </section>
       )}
     </>
@@ -129,6 +138,6 @@ export function runSummary(run: Run) {
   const attempts = run.pieces.reduce((n, p) => n + p.attempts.length, 0)
   const ups = run.pieces.reduce((n, p) => n + p.attempts.filter((a, i) => i > 0 && a.tier > p.attempts[i - 1].tier).length, 0)
   const cost = run.stats && run.stats.actual_cost_usd > 0
-    ? ` ${money(run.stats.actual_cost_usd)} in worker calls${run.stats.saved_usd > 0 ? `, ${money(run.stats.saved_usd)} less than the same calls at Tier 3 prices` : ''}.` : ''
-  return attempts ? `${plural(attempts, 'attempt')}, ${plural(ups, 'move up a tier', 'moves up a tier')}.${cost}` : ''
+    ? ` Cost ${money(run.stats.actual_cost_usd)}${run.stats.counts_every_call ? '' : ' in worker calls'}.` : ''
+  return attempts ? `${plural(attempts, 'attempt')}${ups ? `, ${plural(ups, 'move up a tier', 'moves up a tier')}` : ''}.${cost}` : ''
 }

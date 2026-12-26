@@ -87,7 +87,7 @@ components:
 
 ## Overview
 
-Tokenwise draws a run as a transit map. Pieces leave the task, travel along three tier bands and meet at the answer. The map is the product, so everything around it stays quiet: thin rules, square corners, one typeface. The source of truth for every value is `frontend/src/index.css`.
+Tokenwise draws a run as a transit map. Work leaves the task, travels along three tier bands and ends at the answer. Most runs are one stop; a long answer adds a stop for each section. The map is the product, so everything around it stays quiet: thin rules, square corners, one typeface. The source of truth for every value is `frontend/src/index.css`.
 
 ## Colors
 
@@ -124,7 +124,7 @@ Corners are square. The one exception carries meaning: round stops are OpenAI an
 ## Do's and Don'ts
 
 - Do use real measured figures, and label made-up ones as made up.
-- Do say "in worker calls" next to a cost, because planning, checking and combining are not recorded.
+- Do mark the cost of a run saved before 3.1.0 as partial ("in worker calls", or a plus sign in the ledger). Newer runs count every call and need no label.
 - Do name a piece by its letter on the map, never by the backend's id.
 - Don't rely on colour alone. Shape, fill or text must say the same thing.
 - Don't add stat cards, rounded panels, icons beside headings or a second typeface.

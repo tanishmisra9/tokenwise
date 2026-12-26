@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { stopRun } from '../lib/api'
 import { day, duration, whyFailed } from '../lib/format'
@@ -28,6 +28,14 @@ function Heading({ task }: { task: string }) {
 function Stop({ id }: { id: string }) {
   const [state, setState] = useState<'ready' | 'asked' | string>('ready')
   const asked = state === 'asked'
+  const button = useRef<HTMLButtonElement>(null)
+  // This button goes away when the run ends. If it had the keyboard focus, hand that to the button that replaces it.
+  useLayoutEffect(() => {
+    const el = button.current
+    return () => {
+      if (el === document.activeElement) queueMicrotask(() => document.getElementById('use-again')?.focus())
+    }
+  }, [])
   const stop = () => {
     if (asked) return
     setState('asked')
@@ -35,17 +43,18 @@ function Stop({ id }: { id: string }) {
   }
   return (
     <div className="max-w-64 sm:text-right">
-      <button type="button" className="btn" aria-disabled={asked} data-tip={asked ? 'Waiting for the calls already sent to finish' : 'End this run. The pieces already finished are kept'} onClick={stop}>{asked ? 'Stopping…' : 'Stop run'}</button>
+      <button ref={button} type="button" className="btn" aria-disabled={asked} data-tip={asked ? 'Waiting for the calls already sent to finish' : 'End this run. The pieces already finished are kept'} onClick={stop}>{asked ? 'Stopping…' : 'Stop run'}</button>
       <p role="status" className="mt-2 empty:hidden">{asked ? 'Ends when the current calls finish.' : state !== 'ready' && state}</p>
     </div>
   )
 }
 
-const allDone = (run: Run) => run.pieces.length > 0 && run.pieces.every((p) => p.status === 'accepted' || p.status === 'degraded')
 function phase(run: Run) {
-  if (run.status === 'starting') return 'Starting'
-  if (run.status === 'planning') return 'Splitting the task into pieces'
-  return allDone(run) ? 'Combining the pieces into one answer' : 'Running'
+  if (run.status !== 'running') return 'Starting'
+  if (run.pieces.length === 1) return 'Writing the answer'
+  const sections = run.pieces.filter((p) => p.status !== 'split')
+  const now = sections.findIndex((p) => p.status === 'running' || p.status === 'waiting')
+  return now < 0 ? 'Finishing' : `Writing section ${now + 1} of ${sections.length}`
 }
 
 export function RunPage() {
@@ -78,7 +87,7 @@ function RunById({ id }: { id: string }) {
           </p>
         </div>
         {over
-          ? <Link className="btn" to="/#new" state={{ task: run.task }} data-tip="Open a new run with this task filled in">Use task again</Link>
+          ? <Link id="use-again" className="btn" to="/#new" state={{ task: run.task }} data-tip="Open a new run with this task filled in">Use task again</Link>
           : <Stop id={id} />}
       </div>
       {link === 'reconnecting' && <p role="status" className="mb-5 border-[1.5px] border-ink px-4 pt-3 pb-2.5">Connection lost. Reconnecting. The run carries on without this page.</p>}
@@ -92,8 +101,8 @@ function RunById({ id }: { id: string }) {
       {run.pieces.length > 0
         ? <RunView run={run}>{run.answer && <Suspense fallback={<p className="mt-11">Loading the answer</p>}><Answer text={run.answer} /></Suspense>}</RunView>
         : !over
-          ? <div className="map grid h-80 place-items-center bg-band text-soft">The map appears once the plan is ready.</div>
-          : <p>The run ended before there was a plan, so there is no map to show.</p>}
+          ? <div className="map grid h-80 place-items-center bg-band text-soft">The map appears when the first call starts.</div>
+          : <p>The run ended before the first call, so there is no map to show.</p>}
     </>
   )
 }

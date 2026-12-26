@@ -11,31 +11,20 @@ def compute_cost(usage: TokenUsage, pricing) -> float:
     )
 
 
-def summarise_run_stats(subtask_results: list[SubTaskResult]) -> RunStats:
-    tokens_used = 0
-    actual_cost = 0.0
-    baseline_cost = 0.0
-    escalations = 0
+def summarise_run_stats(
+    subtask_results: list[SubTaskResult], *, planning_cost_usd: float = 0.0, planning_tokens: int = 0
+) -> RunStats:
+    attempts = [attempt for result in subtask_results for attempt in result.attempts]
     models_used: dict[str, int] = {}
-
-    for result in subtask_results:
-        escalations += result.escalations
-        for attempt in result.attempts:
-            tokens_used += attempt.usage.total
-            actual_cost += attempt.cost_usd
-            baseline_cost += attempt.baseline_cost_usd
-            models_used[attempt.model_alias] = models_used.get(attempt.model_alias, 0) + 1
-
-    saved = max(0.0, baseline_cost - actual_cost)
-    savings_pct = round((saved / baseline_cost) * 100, 2) if baseline_cost else 0.0
+    for attempt in attempts:
+        models_used[attempt.model_alias] = models_used.get(attempt.model_alias, 0) + 1
 
     return RunStats(
-        tokens_used=tokens_used,
-        actual_cost_usd=round(actual_cost, 6),
-        baseline_cost_usd=round(baseline_cost, 6),
-        saved_usd=round(saved, 6),
-        savings_pct=savings_pct,
+        tokens_used=planning_tokens + sum(attempt.usage.total for attempt in attempts),
+        actual_cost_usd=round(planning_cost_usd + sum(attempt.cost_usd for attempt in attempts), 6),
+        planning_cost_usd=round(planning_cost_usd, 6),
+        planning_tokens=planning_tokens,
+        counts_every_call=True,
         models_used=models_used,
-        escalations=escalations,
+        escalations=sum(result.escalations for result in subtask_results),
     )
-

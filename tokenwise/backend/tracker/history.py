@@ -111,7 +111,7 @@ class HistoryStore:
                         subtask_result.subtask.complexity.value,
                         subtask_result.subtask.output_format.value,
                         subtask_result.subtask.routing_hint.value,
-                        subtask_result.status,
+                        subtask_result.status.value,
                         subtask_result.final_output,
                         subtask_result.route.model_dump_json(),
                         json.dumps([attempt.model_dump(mode="json") for attempt in subtask_result.attempts]),
@@ -127,10 +127,7 @@ class HistoryStore:
             total_runs=stats.total_runs,
             total_tokens=stats.total_tokens,
             total_spent_usd=stats.total_spent_usd,
-            total_saved_usd=stats.total_saved_usd,
-            avg_savings_pct=stats.avg_savings_pct,
             runs=runs,
-            routing_hint_breakdown=self.get_routing_hint_breakdown(),
         )
 
     def get_history_stats(self) -> HistoryStats:
@@ -142,23 +139,16 @@ class HistoryStore:
         total_runs = len(row)
         total_tokens = 0
         total_spent = 0.0
-        total_saved = 0.0
-        total_savings_pct = 0.0
 
         for item in row:
             stats = json.loads(item["run_stats_json"])
             total_tokens += int(stats.get("tokens_used", 0))
             total_spent += float(stats.get("actual_cost_usd", 0.0))
-            total_saved += float(stats.get("saved_usd", 0.0))
-            total_savings_pct += float(stats.get("savings_pct", 0.0))
 
-        avg_savings = round(total_savings_pct / total_runs, 2) if total_runs else 0.0
         return HistoryStats(
             total_runs=total_runs,
             total_tokens=total_tokens,
             total_spent_usd=round(total_spent, 6),
-            total_saved_usd=round(total_saved, 6),
-            avg_savings_pct=avg_savings,
         )
 
     def list_recent_runs(self, limit: int | None = None) -> list[HistoryRunSummary]:
@@ -185,8 +175,7 @@ class HistoryStore:
                     completed_at=row["completed_at"],
                     error=row["error"],
                     actual_cost_usd=float(stats.get("actual_cost_usd", 0.0)),
-                    saved_usd=float(stats.get("saved_usd", 0.0)),
-                    savings_pct=float(stats.get("savings_pct", 0.0)),
+                    counts_every_call=bool(stats.get("counts_every_call", False)),
                     tokens_used=int(stats.get("tokens_used", 0)),
                     escalations=int(stats.get("escalations", 0)),
                 )
@@ -245,44 +234,3 @@ class HistoryStore:
             ).fetchone()
 
         return round(float(row["total"] or 0.0), 6)
-
-    def get_routing_hint_breakdown(self) -> dict[str, dict[str, float | int]]:
-        with self._lock, self._connect() as connection:
-            rows = connection.execute(
-                """
-                SELECT routing_hint, attempts_json
-                FROM subtasks
-                """
-            ).fetchall()
-
-        breakdown: dict[str, dict[str, float | int]] = {}
-        actual_totals: dict[str, float] = {}
-        baseline_totals: dict[str, float] = {}
-
-        for row in rows:
-            routing_hint = row["routing_hint"]
-            attempts = json.loads(row["attempts_json"] or "[]")
-            entry = breakdown.setdefault(
-                routing_hint,
-                {
-                    "subtask_count": 0,
-                    "avg_savings_pct": 0.0,
-                },
-            )
-            entry["subtask_count"] = int(entry["subtask_count"]) + 1
-
-            for attempt in attempts:
-                actual_totals[routing_hint] = actual_totals.get(routing_hint, 0.0) + float(attempt.get("cost_usd", 0.0))
-                baseline_totals[routing_hint] = baseline_totals.get(routing_hint, 0.0) + float(
-                    attempt.get("baseline_cost_usd", 0.0)
-                )
-
-        for routing_hint, entry in breakdown.items():
-            baseline_total = baseline_totals.get(routing_hint, 0.0)
-            actual_total = actual_totals.get(routing_hint, 0.0)
-            if baseline_total > 0:
-                entry["avg_savings_pct"] = round(((baseline_total - actual_total) / baseline_total) * 100, 2)
-            else:
-                entry["avg_savings_pct"] = 0.0
-
-        return breakdown

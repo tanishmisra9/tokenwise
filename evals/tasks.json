@@ -1,0 +1,855 @@
+[
+  {
+    "id": "simple-tip",
+    "category": "simple",
+    "hard": false,
+    "pilot": true,
+    "judged": false,
+    "prompt": "Our dinner bill came to $86.40 before tip. We want to leave 15% and split the total evenly between 3 people. How much does each person pay, to the nearest cent?\n\nFinish with one line in exactly this form: ANSWER: <value>",
+    "checks": [
+      {
+        "type": "answer",
+        "value": "33.12"
+      }
+    ],
+    "reference": "86.40 x 1.15 = 99.36, and 99.36 / 3 = 33.12\n\nANSWER: 33.12"
+  },
+  {
+    "id": "simple-emails",
+    "category": "simple",
+    "hard": false,
+    "pilot": false,
+    "judged": false,
+    "prompt": "Pull the email addresses out of this message and give me a JSON array of strings, lowercase, alphabetical by address, no duplicates.\n\n\"Hi all, looping in Priya.N@harborlight.example for the venue. Orders go to tom+orders@fernway.example, not tom at fernway. J_Okafor@fernway.example is covering this week, so copy j_okafor@fernway.example and priya.n@harborlight.example on everything.\"\n\nReturn only the JSON.",
+    "checks": [
+      {
+        "type": "json",
+        "value": [
+          "j_okafor@fernway.example",
+          "priya.n@harborlight.example",
+          "tom+orders@fernway.example"
+        ]
+      }
+    ],
+    "reference": "```json\n[\n \"j_okafor@fernway.example\",\n \"priya.n@harborlight.example\",\n \"tom+orders@fernway.example\"\n]\n```"
+  },
+  {
+    "id": "simple-dates",
+    "category": "simple",
+    "hard": false,
+    "pilot": false,
+    "judged": false,
+    "prompt": "Convert these to ISO dates (YYYY-MM-DD), sorted earliest first, as a JSON array of strings. The source is British, so numeric dates are day first.\n\n7/1/2027\n30 Nov 2026\n4/3/2026\nthe last day of February 2027\n\nReturn only the JSON.",
+    "checks": [
+      {
+        "type": "json",
+        "value": [
+          "2026-03-04",
+          "2026-11-30",
+          "2027-01-07",
+          "2027-02-28"
+        ]
+      }
+    ],
+    "reference": "```json\n[\n \"2026-03-04\",\n \"2026-11-30\",\n \"2027-01-07\",\n \"2027-02-28\"\n]\n```"
+  },
+  {
+    "id": "simple-reply",
+    "category": "simple",
+    "hard": false,
+    "pilot": false,
+    "judged": true,
+    "prompt": "Write a reply to this customer text in 40 words or fewer. Apologise, say the replacement mug ships Tuesday, and say they can keep the broken one. Return only the reply.\n\n\"hey, my mug showed up in like four pieces :( order 5512\"",
+    "checks": [
+      {
+        "type": "words",
+        "min": 12,
+        "max": 40
+      },
+      {
+        "type": "contains",
+        "patterns": [
+          "tuesday",
+          "sorry|apolog",
+          "keep"
+        ]
+      }
+    ],
+    "reference": "So sorry your mug arrived in pieces! A replacement for order 5512 ships Tuesday, and there's no need to send anything back. Keep the broken one or toss it, whichever is easier."
+  },
+  {
+    "id": "multi-postmortem",
+    "category": "multi-part",
+    "hard": false,
+    "pilot": true,
+    "judged": true,
+    "prompt": "Write a short incident write-up for our engineering channel from these notes. Use the headings Summary, Timeline, Impact, Cause and Follow-ups. 180 to 380 words. State how long the incident lasted from first errors to recovery, and how long it took for an alert to fire, both in minutes. Do not blame a person, and do not invent facts: if something is unknown, say so.\n\nNotes:\n- 09:12 checkout errors begin, about 1 in 5 payments failing\n- 09:26 alert fires (threshold is 10% errors for 10 min)\n- 09:31 on-call acknowledges\n- 09:48 Sam finds that this morning's deploy cut the payment connection pool from 50 to 5\n- 10:04 rollback starts\n- 10:11 errors back to normal\n- support got 63 tickets\n- nobody has checked yet whether any customers were charged twice",
+    "checks": [
+      {
+        "type": "words",
+        "min": 180,
+        "max": 380
+      },
+      {
+        "type": "contains",
+        "patterns": [
+          "summary",
+          "timeline",
+          "impact",
+          "cause",
+          "follow[- ]?ups?",
+          "\\b59[ -]min",
+          "\\b14[ -]min",
+          "\\b63\\b",
+          "twice|double|duplicate"
+        ]
+      },
+      {
+        "type": "excludes",
+        "patterns": [
+          "\\bsam('s)? (fault|mistake|error)"
+        ]
+      }
+    ],
+    "reference": "## Summary\nCheckout payments failed intermittently this morning for 59 minutes, from 09:12 to 10:11. About 1 in 5 payments failed. A deploy had reduced the payment connection pool, and rolling it back fixed the problem.\n\n## Timeline\n- 09:12 Checkout errors begin\n- 09:26 Alert fires, 14 minutes after the first errors\n- 09:31 On-call acknowledges the alert\n- 09:48 The reduced connection pool is identified\n- 10:04 Rollback starts\n- 10:11 Error rate returns to normal\n\n## Impact\nRoughly 20% of payment attempts failed while the incident was open. Support received 63 tickets. We do not yet know whether any customers were charged twice, or the total number of failed payments.\n\n## Cause\nA deploy this morning changed the payment connection pool from 50 connections to 5. With so few connections available, some payment requests could not complete. We have not yet established why the change was included or why it was not caught before release.\n\n## Follow-ups\n- Check payment records for duplicate charges and refund any we find\n- Find out how the pool size change reached production\n- Review the alert, which needs 10 minutes above 10% errors before it fires\n- Add a check that flags large changes to connection limits before a deploy"
+  },
+  {
+    "id": "multi-library",
+    "category": "multi-part",
+    "hard": false,
+    "pilot": false,
+    "judged": true,
+    "prompt": "I'm setting up a tool library for our neighbourhood (people borrow drills, ladders and so on). Write a one-page launch plan with the headings Goal, First 8 weeks, Budget, Rules for borrowing and Risks. 250 to 480 words.\n\nFacts to use: we have a $3,000 grant, a donated garage, 6 volunteers and 45 donated tools. Costs: shelving $640, insurance $900 for the year, labels and tags $75, booking software $12 a month for 12 months. In Budget, show each cost, the total and what is left of the grant. We open on Saturdays only. The first-8-weeks section must say what happens in which week. Don't assume money or people we don't have.",
+    "checks": [
+      {
+        "type": "words",
+        "min": 250,
+        "max": 480
+      },
+      {
+        "type": "contains",
+        "patterns": [
+          "goal",
+          "8 weeks",
+          "budget",
+          "rules",
+          "risks",
+          "\\$?144\\b",
+          "1,?759\\b",
+          "1,?241\\b",
+          "saturday"
+        ]
+      }
+    ],
+    "reference": "## Goal\nLet neighbours borrow tools they only need now and then. By the end of week 8 we want to be open every Saturday from the donated garage, with all 45 donated tools checked, labelled and bookable.\n\n## First 8 weeks\n- Week 1: Agree roles among the 6 volunteers and buy the insurance policy.\n- Week 2: Clear the garage, then buy and put up the shelving.\n- Week 3: Test every donated tool. Set aside anything unsafe.\n- Week 4: Label and photograph the tools that passed.\n- Week 5: Set up the booking software and enter the tools.\n- Week 6: Trial Saturday for volunteers and their households only.\n- Week 7: Fix whatever the trial showed, and put up flyers.\n- Week 8: First public Saturday.\n\n## Budget\n- Shelving: $640\n- Insurance for the year: $900\n- Labels and tags: $75\n- Booking software, 12 months at $12: $144\n- Total: $1,759\n- Left from the $3,000 grant: $1,241\n\nKeep the remainder for repairs and for next year's insurance, because no other income is confirmed.\n\n## Rules for borrowing\n- Borrowers register once with a name, address and phone number.\n- Loans last one week, from Saturday to Saturday.\n- Up to three tools at a time.\n- Return tools clean, and tell us if something broke. Honest wear is fine.\n- Ladders and power tools need a two-minute safety talk at pickup.\n- Anyone with an overdue tool cannot borrow another until it is back.\n\n## Risks\n- Injury: we test tools before lending, give the safety talk and confirm that the insurance covers borrowers.\n- Volunteer fatigue: two people cover each Saturday, so each person works about one in three.\n- Late or missing tools: reminders go out on Friday, and a volunteer phones after one missed Saturday.\n- Money after year one: insurance and software cost $1,044 a year, so we need a small donation drive before the grant runs out."
+  },
+  {
+    "id": "multi-laptops",
+    "category": "multi-part",
+    "hard": false,
+    "pilot": false,
+    "judged": true,
+    "prompt": "Write a memo to our office manager recommending whether to lease or buy 40 laptops for the next 3 years. 150 to 320 words. Show the 3-year total for each option, the difference between them, one reason someone might still choose the other option, and one thing to confirm before signing.\n\nLease: $32 per laptop per month, plus a one-off $1,500 setup fee. Support included. Laptops go back at the end.\nBuy: $980 per laptop, plus support at $85 per laptop per year. We expect to sell each one for $120 after 3 years.",
+    "checks": [
+      {
+        "type": "words",
+        "min": 150,
+        "max": 320
+      },
+      {
+        "type": "contains",
+        "patterns": [
+          "47,?580\\b",
+          "44,?600\\b",
+          "2,?980\\b",
+          "buy",
+          "confirm|check|verify"
+        ]
+      }
+    ],
+    "reference": "**To:** Office manager\n**Subject:** Lease or buy: 40 laptops for 3 years\n\nI recommend buying. Over three years it costs $44,600, against $47,580 for leasing, a saving of $2,980.\n\n**Lease**\n- Monthly fees: 40 x $32 x 36 months = $46,080\n- Setup fee: $1,500\n- Total: $47,580\n\n**Buy**\n- Laptops: 40 x $980 = $39,200\n- Support: 40 x $85 x 3 years = $10,200\n- Resale: 40 x $120 = $4,800 back\n- Total: $44,600\n\n**Why someone might still lease**\nLeasing spreads the cost. Buying needs $39,200 up front, while the lease needs $1,500 and then $1,280 a month. If cash is tight this year, that could matter more than the saving. Leasing also removes the work of selling the old machines.\n\n**How sure the saving is**\nThe result depends partly on resale. If the laptops sell for nothing, buying costs $49,400 and leasing becomes cheaper by $1,820. We break even at a resale price of about $46 each.\n\n**Confirm before signing**\nGet a written buy-back quote, or a recent sale price for a similar three-year-old model, so we know that $120 each is realistic."
+  },
+  {
+    "id": "multi-actions",
+    "category": "multi-part",
+    "hard": true,
+    "pilot": false,
+    "judged": false,
+    "prompt": "Turn these meeting notes into action items. The meeting was on Wednesday 3 March 2027.\n\nNotes: \"Lena will send the venue deposit by this Friday. Ruth offered to book the photographer, but later swapped with Omar: he books the photographer by next Tuesday and she drafts the programme by the Friday after this one. Caterer: Omar confirms two weeks from today. Dev suggested a raffle, no decision. Lena already ordered the banners.\"\n\nReturn a JSON array sorted by due date. Each item has exactly the keys \"task\", \"owner\" and \"due\" (YYYY-MM-DD). Use these task names where they apply: \"send venue deposit\", \"book photographer\", \"draft programme\", \"confirm caterer\", \"organise raffle\", \"order banners\". Leave out anything already done or not agreed.\n\nReturn only the JSON.",
+    "checks": [
+      {
+        "type": "json",
+        "value": [
+          {
+            "task": "send venue deposit",
+            "owner": "Lena",
+            "due": "2027-03-05"
+          },
+          {
+            "task": "book photographer",
+            "owner": "Omar",
+            "due": "2027-03-09"
+          },
+          {
+            "task": "draft programme",
+            "owner": "Ruth",
+            "due": "2027-03-12"
+          },
+          {
+            "task": "confirm caterer",
+            "owner": "Omar",
+            "due": "2027-03-17"
+          }
+        ]
+      }
+    ],
+    "reference": "```json\n[\n {\n  \"task\": \"send venue deposit\",\n  \"owner\": \"Lena\",\n  \"due\": \"2027-03-05\"\n },\n {\n  \"task\": \"book photographer\",\n  \"owner\": \"Omar\",\n  \"due\": \"2027-03-09\"\n },\n {\n  \"task\": \"draft programme\",\n  \"owner\": \"Ruth\",\n  \"due\": \"2027-03-12\"\n },\n {\n  \"task\": \"confirm caterer\",\n  \"owner\": \"Omar\",\n  \"due\": \"2027-03-17\"\n }\n]\n```"
+  },
+  {
+    "id": "code-slugify",
+    "category": "code",
+    "hard": false,
+    "pilot": true,
+    "judged": false,
+    "prompt": "Write a Python function slugify(text) for blog URLs. Lowercase it, strip accents (é becomes e), turn every run of characters that aren't a-z or 0-9 into a single hyphen, no hyphen at either end. Apostrophes (' and ’) are dropped rather than turned into hyphens, so \"Don't\" gives \"dont\". If nothing is left, return \"untitled\".\n\nReturn one Python code block with everything needed, standard library only.",
+    "checks": [
+      {
+        "type": "python",
+        "name": "slugify",
+        "tests": "assert slugify(\"Hello, World!\") == \"hello-world\"\nassert slugify(\"  Don't  Panic \") == \"dont-panic\"\nassert slugify(\"It\\u2019s Caf\\u00e9 time\") == \"its-cafe-time\"\nassert slugify(\"a---b__c\") == \"a-b-c\"\nassert slugify(\"!!!\") == \"untitled\"\nassert slugify(\"\") == \"untitled\"\nassert slugify(\"Top 10 (2027)\") == \"top-10-2027\"\n"
+      }
+    ],
+    "reference": "```python\nimport re\nimport unicodedata\n\n\ndef slugify(text):\n    text = unicodedata.normalize(\"NFKD\", text).encode(\"ascii\", \"ignore\").decode() if text.isascii() else (\n        unicodedata.normalize(\"NFKD\", text.replace(\"\\u2019\", \"'\"))\n    )\n    text = \"\".join(c for c in text if not unicodedata.combining(c)).lower().replace(\"'\", \"\")\n    return re.sub(r\"[^a-z0-9]+\", \"-\", text).strip(\"-\") or \"untitled\"\n```"
+  },
+  {
+    "id": "code-cache",
+    "category": "code",
+    "hard": false,
+    "pilot": false,
+    "judged": false,
+    "prompt": "Write a Python class TTLCache(capacity, ttl, clock=time.monotonic). get(key, default=None) returns the value, or the default if the key is missing or expired. set(key, value) stores it. An entry expires once ttl seconds or more have passed since it was last set; reading does not extend its life. When a new key would go over capacity, first drop expired entries, then, if still full, the least recently used one. Both get (when it finds a live entry) and set count as use. len(cache) counts only live entries. clock is a function returning seconds, so tests can control time.\n\nReturn one Python code block with everything needed, standard library only.",
+    "checks": [
+      {
+        "type": "python",
+        "name": "TTLCache",
+        "tests": "t = [0]\nc = TTLCache(2, 10, clock=lambda: t[0])\nc.set(\"a\", 1); c.set(\"b\", 2)\nassert c.get(\"a\") == 1\nc.set(\"c\", 3)\nassert c.get(\"b\") is None and c.get(\"a\") == 1 and c.get(\"c\") == 3\nt[0] = 9\nassert c.get(\"a\") == 1\nt[0] = 10\nassert c.get(\"a\", \"gone\") == \"gone\" and len(c) == 0\nc = TTLCache(2, 10, clock=lambda: t[0])\nt[0] = 100; c.set(\"old\", 1)\nt[0] = 105; c.set(\"new\", 2)\nt[0] = 109; assert c.get(\"old\") == 1\nt[0] = 111; c.set(\"x\", 3)\nassert c.get(\"new\") == 2 and c.get(\"x\") == 3 and len(c) == 2\nc.set(\"new\", None)\nassert c.get(\"new\", \"d\") is None\nc.set(\"x\", 4); assert c.get(\"x\") == 4 and len(c) == 2\n"
+      }
+    ],
+    "reference": "```python\nimport time\nfrom collections import OrderedDict\n\n\nclass TTLCache:\n    def __init__(self, capacity, ttl, clock=time.monotonic):\n        self.capacity, self.ttl, self.clock = capacity, ttl, clock\n        self._items = OrderedDict()\n\n    def _purge(self):\n        now = self.clock()\n        for key in [k for k, (_, at) in self._items.items() if now - at >= self.ttl]:\n            del self._items[key]\n\n    def get(self, key, default=None):\n        self._purge()\n        if key not in self._items:\n            return default\n        self._items.move_to_end(key)\n        return self._items[key][0]\n\n    def set(self, key, value):\n        self._purge()\n        if key not in self._items and len(self._items) >= self.capacity:\n            self._items.popitem(last=False)\n        self._items[key] = (value, self.clock())\n        self._items.move_to_end(key)\n\n    def __len__(self):\n        self._purge()\n        return len(self._items)\n```"
+  },
+  {
+    "id": "code-calc",
+    "category": "code",
+    "hard": true,
+    "pilot": false,
+    "judged": false,
+    "prompt": "Write a Python function calculate(expression) that evaluates arithmetic in a string and returns a float, without using eval, exec or ast. Support + - * / ^, parentheses, decimals (including .5), spaces, and unary minus and plus. ^ is power, groups right to left, and binds tighter than unary minus on its left, so -2^2 is -4 and 2^3^2 is 512. An exponent may be signed: 2^-1 is 0.5. Raise ValueError for anything malformed, including an empty string, unbalanced parentheses, 2 3 and 1..2. Division by zero raises ZeroDivisionError.\n\nReturn one Python code block with everything needed, standard library only.",
+    "checks": [
+      {
+        "type": "python",
+        "name": "calculate",
+        "tests": "ok = {\"1+2*3\": 7, \"(1+2)*3\": 9, \"-2^2\": -4, \"2^3^2\": 512, \"2^-1\": .5, \"8/4/2\": 1, \"10-3-2\": 5, \"--3\": 3, \".5 + 1.\": 1.5,\n      \"-(2+3)*2\": -10, \"2*-3\": -6, \"2^-2^0\": .5, \" 7 \": 7, \"+4-+1\": 3, \"(-2)^2\": 4}\nfor text, want in ok.items():\n    if text == \".5 + 1.\": text = \".5 + 1.0\"\n    assert abs(calculate(text) - want) < 1e-9, text\nfor bad in [\"\", \"  \", \"2 3\", \"1..2\", \"(1\", \"1)\", \"1+\", \"*2\", \"()\", \"a+1\", \"2(3)\", \".\"]:\n    try: calculate(bad)\n    except ValueError: continue\n    raise AssertionError(\"accepted \" + repr(bad))\ntry: calculate(\"1/(2-2)\")\nexcept ZeroDivisionError: pass\nelse: raise AssertionError(\"no ZeroDivisionError\")\n"
+      }
+    ],
+    "reference": "```python\nimport re\n\n\ndef calculate(expression):\n    tokens, position = [], 0\n    pattern = re.compile(r\"\\s*(\\d+\\.\\d*|\\.\\d+|\\d+|[-+*/^()])\")\n    text = expression.rstrip()\n    while position < len(text):\n        match = pattern.match(text, position)\n        if not match:\n            raise ValueError(\"bad character\")\n        tokens.append(match.group(1))\n        position = match.end()\n    index = 0\n\n    def peek():\n        return tokens[index] if index < len(tokens) else None\n\n    def take():\n        nonlocal index\n        token = peek()\n        index += 1\n        return token\n\n    def add():\n        value = multiply()\n        while peek() in (\"+\", \"-\"):\n            value = value + multiply() if take() == \"+\" else value - multiply()\n        return value\n\n    def multiply():\n        value = unary()\n        while peek() in (\"*\", \"/\"):\n            value = value * unary() if take() == \"*\" else value / unary()\n        return value\n\n    def unary():\n        if peek() in (\"+\", \"-\"):\n            return unary() if take() == \"+\" else -unary()\n        return power()\n\n    def power():\n        base = atom()\n        if peek() == \"^\":\n            take()\n            return base ** unary()\n        return base\n\n    def atom():\n        token = take()\n        if token == \"(\":\n            value = add()\n            if take() != \")\":\n                raise ValueError(\"unbalanced\")\n            return value\n        if token is None or token in \"+-*/^)\":\n            raise ValueError(\"expected a number\")\n        return float(token)\n\n    result = add()\n    if index != len(tokens):\n        raise ValueError(\"unexpected input\")\n    return float(result)\n```"
+  },
+  {
+    "id": "code-cron",
+    "category": "code",
+    "hard": true,
+    "pilot": false,
+    "judged": false,
+    "prompt": "Write a Python function next_run(cron, after) that returns the first datetime strictly after `after` (a naive datetime) that matches a 5-field cron expression: minute, hour, day of month, month, day of week (0-6, Sunday is 0, and 7 also means Sunday). Each field is a comma-separated list of: *, a number, a range a-b, or either of * and a-b with a step, such as */15 or 10-40/10. Seconds and microseconds of the result are zero.\n\nUse the standard rule for days: if both day of month and day of week are restricted (neither field is exactly *), a day matches when either one matches; otherwise both must match. If nothing matches in the 10 years after `after`, return None. It must answer within about a second even for rare dates such as 29 February.\n\nReturn one Python code block with everything needed, standard library only.",
+    "checks": [
+      {
+        "type": "python",
+        "name": "next_run",
+        "tests": "from datetime import datetime as D\nimport time\ncases = [(\"*/15 * * * *\", D(2027,1,1,10,0), D(2027,1,1,10,15)), (\"0 9 * * 1-5\", D(2027,1,1,9,0), D(2027,1,4,9,0)),\n (\"30 8 1 * *\", D(2027,1,1,8,30,0), D(2027,2,1,8,30)), (\"0 0 13 * 5\", D(2027,1,1,0,0), D(2027,1,8,0,0)),\n (\"0 0 13 * 5\", D(2027,1,8,0,0), D(2027,1,13,0,0)), (\"0 12 * * 7\", D(2027,1,1), D(2027,1,3,12,0)),\n (\"0 0 29 2 *\", D(2027,1,1), D(2028,2,29)), (\"10-40/10,59 23 31 12 *\", D(2027,12,31,23,40), D(2027,12,31,23,59)),\n (\"5 4 * * *\", D(2027,1,1,4,4,59), D(2027,1,1,4,5)), (\"0 0 31 4 *\", D(2027,1,1), None), (\"0 0 * 3 0\", D(2027,1,1), D(2027,3,7))]\nfor cron, after, want in cases:\n    began = time.time(); got = next_run(cron, after)\n    assert got == want, (cron, got, want)\n    assert time.time() - began < 5, \"too slow\"\n"
+      }
+    ],
+    "reference": "```python\nfrom datetime import datetime, timedelta\n\n\ndef _field(text, low, high):\n    values = set()\n    for part in text.split(\",\"):\n        span, _, step = part.partition(\"/\")\n        if span == \"*\":\n            start, end = low, high\n        elif \"-\" in span:\n            start, end = map(int, span.split(\"-\"))\n        else:\n            start = end = int(span)\n        values.update(range(start, end + 1, int(step or 1)))\n    return values\n\n\ndef next_run(cron, after):\n    minute, hour, dom, month, dow = cron.split()\n    minutes, hours = sorted(_field(minute, 0, 59)), sorted(_field(hour, 0, 23))\n    doms, months = _field(dom, 1, 31), _field(month, 1, 12)\n    dows = {d % 7 for d in _field(dow, 0, 7)}\n    day = after.replace(hour=0, minute=0, second=0, microsecond=0)\n    for _ in range(3660):\n        if day.month in months:\n            in_dom, in_dow = day.day in doms, (day.weekday() + 1) % 7 in dows\n            either = dom != \"*\" and dow != \"*\"\n            if (in_dom or in_dow) if either else (in_dom and in_dow):\n                for h in hours:\n                    for m in minutes:\n                        moment = day.replace(hour=h, minute=m)\n                        if moment > after:\n                            return moment\n        day += timedelta(days=1)\n    return None\n```"
+  },
+  {
+    "id": "json-invoice",
+    "category": "structured",
+    "hard": false,
+    "pilot": true,
+    "judged": false,
+    "prompt": "Turn this invoice into JSON with exactly these keys: invoice_number, issued, due, lines (array of description, quantity, unit_price), subtotal, discount, tax, total. Dates are YYYY-MM-DD, money and quantities are numbers, discount is a positive amount.\n\nHARBOR LIGHT ELECTRICAL   Invoice HL-2091\nIssued 11 February 2027, payable within 30 days\n1 x Site survey @ 450.00\n120 x Cable, per metre @ 2.35\n5% loyalty discount on the subtotal, then 20% tax on the discounted amount\n\nReturn only the JSON.",
+    "checks": [
+      {
+        "type": "json",
+        "value": {
+          "invoice_number": "HL-2091",
+          "issued": "2027-02-11",
+          "due": "2027-03-13",
+          "lines": [
+            {
+              "description": "Site survey",
+              "quantity": 1,
+              "unit_price": 450.0
+            },
+            {
+              "description": "Cable, per metre",
+              "quantity": 120,
+              "unit_price": 2.35
+            }
+          ],
+          "subtotal": 732.0,
+          "discount": 36.6,
+          "tax": 139.08,
+          "total": 834.48
+        }
+      }
+    ],
+    "reference": "```json\n{\n \"invoice_number\": \"HL-2091\",\n \"issued\": \"2027-02-11\",\n \"due\": \"2027-03-13\",\n \"lines\": [\n  {\n   \"description\": \"Site survey\",\n   \"quantity\": 1,\n   \"unit_price\": 450.0\n  },\n  {\n   \"description\": \"Cable, per metre\",\n   \"quantity\": 120,\n   \"unit_price\": 2.35\n  }\n ],\n \"subtotal\": 732.0,\n \"discount\": 36.6,\n \"tax\": 139.08,\n \"total\": 834.48\n}\n```"
+  },
+  {
+    "id": "json-sales",
+    "category": "structured",
+    "hard": false,
+    "pilot": false,
+    "judged": false,
+    "prompt": "Summarise this CSV as a JSON array with one object per region, highest revenue first. Each object has exactly: region, revenue (number) and by_product (an object with the keys widget and gadget, 0 if none). Revenue is units times price. Ignore refunded rows.\n\nregion,product,units,price,refunded\nnorth,Widget,10,4.50,no\nsouth,Gadget,3,20.00,no\nnorth,Gadget,2,20.00,yes\neast,Widget,7,4.50,no\nnorth,Widget,6,4.50,no\nsouth,Widget,12,4.50,no\neast,Gadget,1,20.00,yes\nsouth,Gadget,4,20.00,no\nnorth,Gadget,5,20.00,no\n\nReturn only the JSON.",
+    "checks": [
+      {
+        "type": "json",
+        "value": [
+          {
+            "region": "south",
+            "revenue": 194.0,
+            "by_product": {
+              "widget": 54.0,
+              "gadget": 140
+            }
+          },
+          {
+            "region": "north",
+            "revenue": 172.0,
+            "by_product": {
+              "widget": 72.0,
+              "gadget": 100
+            }
+          },
+          {
+            "region": "east",
+            "revenue": 31.5,
+            "by_product": {
+              "widget": 31.5,
+              "gadget": 0
+            }
+          }
+        ]
+      }
+    ],
+    "reference": "```json\n[\n {\n  \"region\": \"south\",\n  \"revenue\": 194.0,\n  \"by_product\": {\n   \"widget\": 54.0,\n   \"gadget\": 140\n  }\n },\n {\n  \"region\": \"north\",\n  \"revenue\": 172.0,\n  \"by_product\": {\n   \"widget\": 72.0,\n   \"gadget\": 100\n  }\n },\n {\n  \"region\": \"east\",\n  \"revenue\": 31.5,\n  \"by_product\": {\n   \"widget\": 31.5,\n   \"gadget\": 0\n  }\n }\n]\n```"
+  },
+  {
+    "id": "json-config",
+    "category": "structured",
+    "hard": false,
+    "pilot": false,
+    "judged": false,
+    "prompt": "Merge these into the final JSON config for production.\n\nBase: {\"service\": \"thumbnailer\", \"replicas\": 1, \"debug\": true, \"env\": {\"LOG_LEVEL\": \"debug\", \"MAX_WIDTH\": \"1200\", \"TMP\": \"/tmp\"}, \"resources\": {\"memory_mb\": 512, \"cpu\": 0.5}}\n\nProduction override: {\"replicas\": 3, \"debug\": null, \"env\": {\"LOG_LEVEL\": \"warn\", \"TMP\": null}, \"resources\": {\"memory_mb\": 768}, \"healthcheck\": {\"path\": \"/health\", \"interval_seconds\": 15}}\n\nLate change from ops: the health path is /ready, allow 4 retries (key \"retries\"), and MAX_WIDTH goes up to 1600.\n\nRules: objects merge key by key, null removes the key, and later sources win. Values in env stay strings.\n\nReturn only the JSON.",
+    "checks": [
+      {
+        "type": "json",
+        "value": {
+          "service": "thumbnailer",
+          "replicas": 3,
+          "env": {
+            "LOG_LEVEL": "warn",
+            "MAX_WIDTH": "1600"
+          },
+          "resources": {
+            "memory_mb": 768,
+            "cpu": 0.5
+          },
+          "healthcheck": {
+            "path": "/ready",
+            "interval_seconds": 15,
+            "retries": 4
+          }
+        }
+      }
+    ],
+    "reference": "```json\n{\n \"service\": \"thumbnailer\",\n \"replicas\": 3,\n \"env\": {\n  \"LOG_LEVEL\": \"warn\",\n  \"MAX_WIDTH\": \"1600\"\n },\n \"resources\": {\n  \"memory_mb\": 768,\n  \"cpu\": 0.5\n },\n \"healthcheck\": {\n  \"path\": \"/ready\",\n  \"interval_seconds\": 15,\n  \"retries\": 4\n }\n}\n```"
+  },
+  {
+    "id": "json-order",
+    "category": "structured",
+    "hard": true,
+    "pilot": false,
+    "judged": false,
+    "prompt": "Work out the final state of this order from the email thread and return it as JSON with exactly these keys: customer, delivery_date (YYYY-MM-DD), address, items (array of sku and quantity, sorted by sku), po_number (null if not given), needs_reply (array of keys above that the supplier still has to get from the customer).\n\n[Mon 3 May 2027, Fernway Cafe] Please send 500 CUP-12, 500 LID-12 and 40 TRAY-2 to 18 Mill Lane on the 18th.\n[Tue 4 May, supplier] Confirmed. TRAY-2 is out of stock until June. Swap for TRAY-4 or drop it? Also, what's the PO number?\n[Tue 4 May, Fernway Cafe] Drop the trays. Make the cups 600, and we always need the same number of lids as cups. Add napkins, white, 2 boxes. Our unit is number 4 by the way, the driver got lost last time.\n[Wed 5 May, supplier] Done. NAP-W comes in boxes of 1,000 and we list quantity in single napkins. Your delivery slot moved: Thursday that week instead of Tuesday.\n[Wed 5 May, Fernway Cafe] Thursday works. I'll have to ask accounts about the PO.\n\nWrite the address as \"Unit <number>, <street address>\".\n\nReturn only the JSON.",
+    "checks": [
+      {
+        "type": "json",
+        "value": {
+          "customer": "Fernway Cafe",
+          "delivery_date": "2027-05-20",
+          "address": "Unit 4, 18 Mill Lane",
+          "items": [
+            {
+              "sku": "CUP-12",
+              "quantity": 600
+            },
+            {
+              "sku": "LID-12",
+              "quantity": 600
+            },
+            {
+              "sku": "NAP-W",
+              "quantity": 2000
+            }
+          ],
+          "po_number": null,
+          "needs_reply": [
+            "po_number"
+          ]
+        }
+      }
+    ],
+    "reference": "```json\n{\n \"customer\": \"Fernway Cafe\",\n \"delivery_date\": \"2027-05-20\",\n \"address\": \"Unit 4, 18 Mill Lane\",\n \"items\": [\n  {\n   \"sku\": \"CUP-12\",\n   \"quantity\": 600\n  },\n  {\n   \"sku\": \"LID-12\",\n   \"quantity\": 600\n  },\n  {\n   \"sku\": \"NAP-W\",\n   \"quantity\": 2000\n  }\n ],\n \"po_number\": null,\n \"needs_reply\": [\n  \"po_number\"\n ]\n}\n```"
+  },
+  {
+    "id": "write-email",
+    "category": "writing",
+    "hard": false,
+    "pilot": true,
+    "judged": true,
+    "prompt": "Write an email to the 30 members of our community choir saying that rehearsal on Thursday 14 January is cancelled because the hall's boiler has failed. The next rehearsal is Thursday 21 January at 7pm, in the same hall, if the repair is done; we will confirm by Tuesday 19 January. The concert on 6 February is still on. Ask people to practise the second half of the Fauré at home. 90 to 150 words, warm but not gushing, no exclamation marks. Start with a subject line in the form \"Subject: ...\". Return only the email.",
+    "checks": [
+      {
+        "type": "words",
+        "min": 85,
+        "max": 160
+      },
+      {
+        "type": "contains",
+        "patterns": [
+          "^\\W*subject:",
+          "boiler",
+          "14 january|january 14",
+          "21 january|january 21",
+          "19 january|january 19",
+          "6 february|february 6",
+          "faur"
+        ]
+      },
+      {
+        "type": "excludes",
+        "patterns": [
+          "!"
+        ]
+      }
+    ],
+    "reference": "Subject: No rehearsal this Thursday, 14 January\n\nDear all,\n\nThe boiler at the hall has failed, so I'm afraid we have to cancel rehearsal on Thursday 14 January. Singing in coats and gloves did not seem fair on anyone.\n\nWe hope to be back in the same hall on Thursday 21 January at 7pm. That depends on the repair, so I will write again by Tuesday 19 January to confirm either way.\n\nThe concert on 6 February is still going ahead. Since we are losing an evening, please spend some time at home on the second half of the Fauré. If you can manage two or three short sessions, we will be in good shape when we meet.\n\nThank you for your patience, and stay warm.\n\nBest wishes,\nThe choir committee"
+  },
+  {
+    "id": "write-product",
+    "category": "writing",
+    "hard": false,
+    "pilot": false,
+    "judged": true,
+    "prompt": "Write a product description for a cast-iron door hook made in a small forge in Leeds. Exactly 3 paragraphs, 70 to 130 words in total, no headings or lists. Facts: 9 cm tall, holds 12 kg, black wax finish, two screws included, £14. Don't use the words perfect, elevate, stunning, timeless, craftsmanship or unique. Don't claim anything I haven't told you. Return only the description.",
+    "checks": [
+      {
+        "type": "words",
+        "min": 70,
+        "max": 130
+      },
+      {
+        "type": "contains",
+        "patterns": [
+          "9 ?cm",
+          "12 ?kg",
+          "leeds",
+          "£14",
+          "two screws|2 screws"
+        ]
+      },
+      {
+        "type": "excludes",
+        "patterns": [
+          "perfect",
+          "elevat",
+          "stunning",
+          "timeless",
+          "craftsmanship",
+          "unique"
+        ]
+      }
+    ],
+    "reference": "This is a plain cast-iron hook for the back of a door. It is 9 cm tall, so it stays out of the way, and it holds up to 12 kg, which covers a heavy winter coat, a full bag or both.\n\nWe make each one in our small forge in Leeds. The iron is finished in black wax, giving it a dark surface that suits painted doors as well as bare wood.\n\nTwo screws come with it, so all you need is a screwdriver and a solid door. It costs £14. Buy one for the hall, or a few in a row for a house where everyone's coat ends up on the same chair."
+  },
+  {
+    "id": "write-summary",
+    "category": "writing",
+    "hard": false,
+    "pilot": false,
+    "judged": true,
+    "prompt": "Summarise this for a busy parent in exactly 3 bullet points, 60 words at most in total. Put what they must do first. Return only the bullets.\n\n\"Following the consultation that closed in November, governors have agreed that from Monday 22 February the school day will begin at 8:40 rather than 8:55, with gates opening at 8:30. The end of the day is unchanged at 3:15. The extra time will be used for daily reading. Breakfast club will continue to run from 7:45 and its price remains £4. Families who use the 17B bus should note that the operator has not altered its timetable, so the 8:20 service will be the last to arrive in time. Parents who need a place at breakfast club because of the change must complete the form on the school website by Friday 5 February, as places are limited to 40.\"",
+    "checks": [
+      {
+        "type": "bullets",
+        "count": 3
+      },
+      {
+        "type": "words",
+        "min": 20,
+        "max": 60
+      },
+      {
+        "type": "contains",
+        "patterns": [
+          "5 feb|feb(ruary)? 5",
+          "22 feb|feb(ruary)? 22",
+          "8[:.]40"
+        ]
+      }
+    ],
+    "reference": "- Need breakfast club because of the change? Fill in the website form by Friday 5 February. Only 40 places.\n- From Monday 22 February, school starts at 8:40 (gates 8:30). It still ends at 3:15.\n- On the 17B bus? The 8:20 is now the last one that arrives in time."
+  },
+  {
+    "id": "write-inflation",
+    "category": "writing",
+    "hard": true,
+    "pilot": false,
+    "judged": true,
+    "prompt": "Explain inflation to a 10-year-old in 100 to 160 words, using one running example about a school snack stall. Don't use the words inflation, economy, percent, currency or value. Explain both what happens and one reason it happens, and end with a question the child could think about. Plain paragraphs only. Return only the explanation.",
+    "checks": [
+      {
+        "type": "words",
+        "min": 100,
+        "max": 160
+      },
+      {
+        "type": "contains",
+        "patterns": [
+          "stall",
+          "\\?\\W*$(?![\\s\\S]*\\w)"
+        ]
+      },
+      {
+        "type": "excludes",
+        "patterns": [
+          "inflation",
+          "econom",
+          "percent|%",
+          "currenc",
+          "\\bvalues?\\b"
+        ]
+      },
+      {
+        "type": "bullets",
+        "count": 0
+      }
+    ],
+    "reference": "Imagine a snack stall at your school. In September, a flapjack costs 50p, and you get £1 a week, so you can buy two. By summer the same flapjack costs £1. It is no bigger and no tastier, but now your £1 only buys one. Your money hasn't shrunk, yet it gets you less than it did before. When this happens to lots of things at once, in shops everywhere, grown-ups say that prices are rising.\n\nWhy would the stall charge more? One reason is that the oats and butter got more expensive. The people running the stall have to pay more to make each flapjack, so if they kept charging 50p, they would have nothing left to buy ingredients for the next batch.\n\nNow suppose your £1 a week went up to £2 at the same time. Would you be better off, worse off or just the same?"
+  },
+  {
+    "id": "reason-rota",
+    "category": "reasoning",
+    "hard": false,
+    "pilot": false,
+    "judged": false,
+    "prompt": "Ana, Ben, Cara, Dev and Eve each cover the desk on one day, Monday to Friday, one person a day.\n- Ana is earlier in the week than Cara.\n- Dev works the day after Ben.\n- Eve is not on Monday or Friday.\n- Cara is not on Friday.\n- Ben is later in the week than Eve.\n- There is exactly one day between Ana's day and Eve's day.\n\nWho works each day? Give the names from Monday to Friday, separated by commas.\n\nFinish with one line in exactly this form: ANSWER: <value>",
+    "checks": [
+      {
+        "type": "answer",
+        "value": "Ana,Cara,Eve,Ben,Dev"
+      }
+    ],
+    "reference": "Working through the clues gives one order.\n\nANSWER: Ana,Cara,Eve,Ben,Dev"
+  },
+  {
+    "id": "reason-inspector",
+    "category": "reasoning",
+    "hard": false,
+    "pilot": false,
+    "judged": false,
+    "prompt": "Machine A makes 60% of our parts and 2% of them are defective. Machine B makes the other 40% and 5% of them are defective. An inspector flags 90% of defective parts, but also wrongly flags 3% of good ones. A part has been flagged. What is the probability that it came from machine B, rounded to 4 decimal places?\n\nFinish with one line in exactly this form: ANSWER: <value>",
+    "checks": [
+      {
+        "type": "answer",
+        "value": "0.5083"
+      }
+    ],
+    "reference": "By Bayes' rule.\n\nANSWER: 0.5083"
+  },
+  {
+    "id": "reason-projects",
+    "category": "reasoning",
+    "hard": true,
+    "pilot": false,
+    "judged": false,
+    "prompt": "We have 15 weeks of team time and these candidate projects, as weeks needed / expected benefit:\nA 4/9, B 3/6, C 5/11, D 2/3, E 6/14, F 3/8, G 4/7, H 1/2.\n\nRules: E needs D to be done as well. C and F can't both be done. H only makes sense if we do A or G (or both). Projects can't be split.\n\nWhich set gives the highest total benefit within 15 weeks? Give the project letters in alphabetical order with no spaces.\n\nFinish with one line in exactly this form: ANSWER: <value>",
+    "checks": [
+      {
+        "type": "answer",
+        "value": "ADEF"
+      }
+    ],
+    "reference": "Checked every valid set.\n\nANSWER: ADEF"
+  },
+  {
+    "id": "reason-flights",
+    "category": "reasoning",
+    "hard": true,
+    "pilot": false,
+    "judged": false,
+    "prompt": "I fly from Auckland at 00:30 local time on Sunday 4 April 2027. The flight to Los Angeles takes 12 h 10 min. I wait there 3 h 35 min, then fly 5 h 20 min to New York. I have a video call with my Auckland office at 09:00 Auckland time on Monday 5 April 2027. New Zealand clocks go back one hour at 03:00 on Sunday 4 April 2027 (from UTC+13 to UTC+12).\n\nHow many minutes after I land in New York does the call start?\n\nFinish with one line in exactly this form: ANSWER: <value>",
+    "checks": [
+      {
+        "type": "answer",
+        "value": "745"
+      }
+    ],
+    "reference": "Working in UTC.\n\nANSWER: 745"
+  },
+  {
+    "id": "long-guide",
+    "category": "long",
+    "hard": false,
+    "pilot": false,
+    "judged": false,
+    "prompt": "Write a complete beginner's guide to repairing things around the home, in 40 chapters. Give every chapter a heading in the form \"## Chapter N: Title\", numbered 1 to 40 in order, each heading used once. Each chapter covers one different common repair and has 400 to 500 words of its own: how to tell what is wrong, the tools needed, the steps in order, and when to call a professional. Write every chapter in full, with no summaries, placeholders or shortened chapters. The whole guide must be between 15,000 and 22,000 words. Do not add an introduction, table of contents or conclusion.",
+    "checks": [
+      {
+        "type": "words",
+        "min": 14000,
+        "max": 23000
+      },
+      {
+        "type": "contains",
+        "patterns": [
+          "^## Chapter 1\\b",
+          "^## Chapter 2\\b",
+          "^## Chapter 3\\b",
+          "^## Chapter 4\\b",
+          "^## Chapter 5\\b",
+          "^## Chapter 6\\b",
+          "^## Chapter 7\\b",
+          "^## Chapter 8\\b",
+          "^## Chapter 9\\b",
+          "^## Chapter 10\\b",
+          "^## Chapter 11\\b",
+          "^## Chapter 12\\b",
+          "^## Chapter 13\\b",
+          "^## Chapter 14\\b",
+          "^## Chapter 15\\b",
+          "^## Chapter 16\\b",
+          "^## Chapter 17\\b",
+          "^## Chapter 18\\b",
+          "^## Chapter 19\\b",
+          "^## Chapter 20\\b",
+          "^## Chapter 21\\b",
+          "^## Chapter 22\\b",
+          "^## Chapter 23\\b",
+          "^## Chapter 24\\b",
+          "^## Chapter 25\\b",
+          "^## Chapter 26\\b",
+          "^## Chapter 27\\b",
+          "^## Chapter 28\\b",
+          "^## Chapter 29\\b",
+          "^## Chapter 30\\b",
+          "^## Chapter 31\\b",
+          "^## Chapter 32\\b",
+          "^## Chapter 33\\b",
+          "^## Chapter 34\\b",
+          "^## Chapter 35\\b",
+          "^## Chapter 36\\b",
+          "^## Chapter 37\\b",
+          "^## Chapter 38\\b",
+          "^## Chapter 39\\b",
+          "^## Chapter 40\\b"
+        ]
+      },
+      {
+        "type": "excludes",
+        "patterns": [
+          "(?ms)^(## Chapter \\d+)\\b.*^\\1\\b"
+        ]
+      }
+    ],
+    "reference": null
+  },
+  {
+    "id": "long-quiz",
+    "category": "long",
+    "hard": false,
+    "pilot": false,
+    "judged": false,
+    "prompt": "Write a general science quiz book with 150 questions. Give every question a heading in the form \"### Question N\", numbered 1 to 150 in order, each heading used once. Under it put the question, then a line starting \"Answer:\", then an explanation of 90 to 110 words. No two questions may be about the same fact. Write all 150 in full, with no placeholders or shortened entries. The whole book must be between 15,000 and 22,000 words. Do not add an introduction, table of contents or conclusion.",
+    "checks": [
+      {
+        "type": "words",
+        "min": 14000,
+        "max": 23000
+      },
+      {
+        "type": "contains",
+        "patterns": [
+          "^### Question 1\\b",
+          "^### Question 2\\b",
+          "^### Question 3\\b",
+          "^### Question 4\\b",
+          "^### Question 5\\b",
+          "^### Question 6\\b",
+          "^### Question 7\\b",
+          "^### Question 8\\b",
+          "^### Question 9\\b",
+          "^### Question 10\\b",
+          "^### Question 11\\b",
+          "^### Question 12\\b",
+          "^### Question 13\\b",
+          "^### Question 14\\b",
+          "^### Question 15\\b",
+          "^### Question 16\\b",
+          "^### Question 17\\b",
+          "^### Question 18\\b",
+          "^### Question 19\\b",
+          "^### Question 20\\b",
+          "^### Question 21\\b",
+          "^### Question 22\\b",
+          "^### Question 23\\b",
+          "^### Question 24\\b",
+          "^### Question 25\\b",
+          "^### Question 26\\b",
+          "^### Question 27\\b",
+          "^### Question 28\\b",
+          "^### Question 29\\b",
+          "^### Question 30\\b",
+          "^### Question 31\\b",
+          "^### Question 32\\b",
+          "^### Question 33\\b",
+          "^### Question 34\\b",
+          "^### Question 35\\b",
+          "^### Question 36\\b",
+          "^### Question 37\\b",
+          "^### Question 38\\b",
+          "^### Question 39\\b",
+          "^### Question 40\\b",
+          "^### Question 41\\b",
+          "^### Question 42\\b",
+          "^### Question 43\\b",
+          "^### Question 44\\b",
+          "^### Question 45\\b",
+          "^### Question 46\\b",
+          "^### Question 47\\b",
+          "^### Question 48\\b",
+          "^### Question 49\\b",
+          "^### Question 50\\b",
+          "^### Question 51\\b",
+          "^### Question 52\\b",
+          "^### Question 53\\b",
+          "^### Question 54\\b",
+          "^### Question 55\\b",
+          "^### Question 56\\b",
+          "^### Question 57\\b",
+          "^### Question 58\\b",
+          "^### Question 59\\b",
+          "^### Question 60\\b",
+          "^### Question 61\\b",
+          "^### Question 62\\b",
+          "^### Question 63\\b",
+          "^### Question 64\\b",
+          "^### Question 65\\b",
+          "^### Question 66\\b",
+          "^### Question 67\\b",
+          "^### Question 68\\b",
+          "^### Question 69\\b",
+          "^### Question 70\\b",
+          "^### Question 71\\b",
+          "^### Question 72\\b",
+          "^### Question 73\\b",
+          "^### Question 74\\b",
+          "^### Question 75\\b",
+          "^### Question 76\\b",
+          "^### Question 77\\b",
+          "^### Question 78\\b",
+          "^### Question 79\\b",
+          "^### Question 80\\b",
+          "^### Question 81\\b",
+          "^### Question 82\\b",
+          "^### Question 83\\b",
+          "^### Question 84\\b",
+          "^### Question 85\\b",
+          "^### Question 86\\b",
+          "^### Question 87\\b",
+          "^### Question 88\\b",
+          "^### Question 89\\b",
+          "^### Question 90\\b",
+          "^### Question 91\\b",
+          "^### Question 92\\b",
+          "^### Question 93\\b",
+          "^### Question 94\\b",
+          "^### Question 95\\b",
+          "^### Question 96\\b",
+          "^### Question 97\\b",
+          "^### Question 98\\b",
+          "^### Question 99\\b",
+          "^### Question 100\\b",
+          "^### Question 101\\b",
+          "^### Question 102\\b",
+          "^### Question 103\\b",
+          "^### Question 104\\b",
+          "^### Question 105\\b",
+          "^### Question 106\\b",
+          "^### Question 107\\b",
+          "^### Question 108\\b",
+          "^### Question 109\\b",
+          "^### Question 110\\b",
+          "^### Question 111\\b",
+          "^### Question 112\\b",
+          "^### Question 113\\b",
+          "^### Question 114\\b",
+          "^### Question 115\\b",
+          "^### Question 116\\b",
+          "^### Question 117\\b",
+          "^### Question 118\\b",
+          "^### Question 119\\b",
+          "^### Question 120\\b",
+          "^### Question 121\\b",
+          "^### Question 122\\b",
+          "^### Question 123\\b",
+          "^### Question 124\\b",
+          "^### Question 125\\b",
+          "^### Question 126\\b",
+          "^### Question 127\\b",
+          "^### Question 128\\b",
+          "^### Question 129\\b",
+          "^### Question 130\\b",
+          "^### Question 131\\b",
+          "^### Question 132\\b",
+          "^### Question 133\\b",
+          "^### Question 134\\b",
+          "^### Question 135\\b",
+          "^### Question 136\\b",
+          "^### Question 137\\b",
+          "^### Question 138\\b",
+          "^### Question 139\\b",
+          "^### Question 140\\b",
+          "^### Question 141\\b",
+          "^### Question 142\\b",
+          "^### Question 143\\b",
+          "^### Question 144\\b",
+          "^### Question 145\\b",
+          "^### Question 146\\b",
+          "^### Question 147\\b",
+          "^### Question 148\\b",
+          "^### Question 149\\b",
+          "^### Question 150\\b"
+        ]
+      },
+      {
+        "type": "excludes",
+        "patterns": [
+          "(?ms)^(### Question \\d+)\\b.*^\\1\\b"
+        ]
+      }
+    ],
+    "reference": null
+  }
+]

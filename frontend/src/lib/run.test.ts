@@ -15,7 +15,7 @@ const play = (events: RunEvent[]) => events.reduce(applyEvent, emptyRun('r'))
 describe('allowed changes', () => {
   it('has no way out of a final state', () => {
     for (const s of ['completed', 'failed', 'stopped'] as const) for (const to of Object.keys(RUN_EDGES)) expect(move(RUN_EDGES, s, to as never)).toBeNull()
-    for (const s of ['accepted', 'degraded', 'failed', 'stopped', 'skipped'] as const) for (const to of Object.keys(PIECE_EDGES)) expect(move(PIECE_EDGES, s, to as never)).toBeNull()
+    for (const s of ['accepted', 'degraded', 'split', 'failed', 'stopped', 'skipped'] as const) for (const to of Object.keys(PIECE_EDGES)) expect(move(PIECE_EDGES, s, to as never)).toBeNull()
   })
   it('ignores a late failure or completion after the run has ended', () => {
     const done = play([...started, ev('run_completed', { final_output: 'x' })])
@@ -36,6 +36,45 @@ describe('allowed changes', () => {
   })
   it('cannot complete a piece that never started', () => {
     expect(play([...planned, ev('subtask_completed', { subtask_id: 'task_1', output: 'x' })]).pieces[0].status).toBe('waiting')
+  })
+})
+
+const whole = [
+  ev('run_started', { task: 't' }),
+  ev('plan_ready', { subtasks: [{ id: 'task', description: 'The whole task', depends_on: [] }], routes: [{ subtask_id: 'task', ...route }] }),
+  ev('subtask_started', { subtask_id: 'task', tier: 1, provider: 'openai', model: 'm' }),
+]
+const sections = ['section_1', 'section_2']
+const split = ev('task_split', {
+  subtask_id: 'task', reason: 'Reply was cut short (stop_reason=length).', cost_usd: 0.2, latency_ms: 9000, run_stats: { actual_cost_usd: 0.21 },
+  subtasks: sections.map((id, i) => ({ id, description: id, depends_on: [i ? sections[i - 1] : 'task'] })), routes: sections.map((id) => ({ subtask_id: id, ...route })),
+})
+const write = (id: string) => [ev('subtask_started', { subtask_id: id, tier: 1, provider: 'openai', model: 'm' }), ev('subtask_completed', { subtask_id: id, output: id, latency_ms: 1000, cost_usd: 0.1 })]
+
+describe('a split task', () => {
+  it('keeps the cut-off piece and adds the sections after it', () => {
+    const run = play([...whole, split])
+    expect(run.pieces.map((p) => [p.letter, p.status])).toEqual([['A', 'split'], ['B', 'waiting'], ['C', 'waiting']])
+    expect(run.pieces[0].attempts[0]).toMatchObject({ outcome: 'short', seconds: 9, cost: 0.2 })
+    expect(run.stats?.actual_cost_usd).toBe(0.21)
+  })
+  it('gives the same run when every event is replayed from the start', () => {
+    const all = [...whole, split, ...write('section_1'), ...write('section_2'), ev('run_completed', { final_output: 'x' })]
+    expect(play(all).status).toBe('completed')
+    expect(play(all).pieces.map((p) => p.status)).toEqual(['split', 'accepted', 'accepted'])
+    // Applying the backlog again on top of a finished run changes nothing.
+    expect(all.reduce(applyEvent, play(all))).toEqual(play(all))
+  })
+  it('cannot happen twice, before the start, after an answer or once the run has ended', () => {
+    for (const before of [[...whole, split], whole.slice(0, 2), [...whole, write('task')[1]], [...whole, ev('run_failed', { error: STOPPED })], whole.slice(0, 1)]) {
+      const run = play(before)
+      expect(applyEvent(run, split)).toBe(run)
+    }
+  })
+  it('explains a split that failed without blaming the models', () => {
+    const run = play([...whole, ev('run_failed', { error: 'Subtask task failed: The answer was too long for one reply, and splitting it failed: down' })])
+    expect(run.pieces[0].status).toBe('failed')
+    expect(whyFailed(run)).toBe('The answer was too long for one reply, and splitting it failed: down')
   })
 })
 
@@ -66,8 +105,8 @@ describe('live runs', () => {
   it('plays the sample through to the end', () => {
     const run = sampleAt(SAMPLE_STEPS)
     expect(run.status).toBe('completed')
-    expect(run.pieces.every((p) => p.status === 'accepted')).toBe(true)
-    expect(run.pieces[2].attempts.map((a) => a.outcome)).toEqual(['short', 'short', 'accepted'])
+    expect(run.pieces.map((p) => p.status)).toEqual(['split', 'accepted', 'accepted', 'accepted'])
+    expect(run.pieces[2].attempts.map((a) => a.outcome)).toEqual(['error', 'error', 'accepted'])
   })
 })
 
@@ -84,7 +123,17 @@ describe('saved runs', () => {
     const [a] = saved('failed', 'x', 'failed', [{ ...attempt, error: 'timed out after 15.0s' }]).pieces[0].attempts
     expect([a.outcome, a.cost, a.seconds]).toEqual(['error', null, 15])
   })
-  it('marks a budget-locked reply as accepted unchecked', () => {
+  it('reads a reply accepted without a check, and a cut-off one', () => {
+    expect(saved('completed', null, 'completed', [{ ...attempt, latency_ms: 5 }]).pieces[0].attempts[0].outcome).toBe('accepted')
+    const [piece] = saved('completed', null, 'split', [{ ...attempt, error: 'down' }, { ...attempt, latency_ms: 5, error: 'Reply was cut short (stop_reason=max_tokens).' }]).pieces
+    expect([piece.status, ...piece.attempts.map((a) => a.outcome)]).toEqual(['split', 'error', 'short'])
+  })
+  it('still reads runs from before 3.1.0, which held check results', () => {
+    const checked = (passed: boolean) => ({ ...attempt, latency_ms: 5, validation: { passed, reason: 'No owner.' } })
+    const [piece] = saved('completed', null, 'completed', [checked(false), checked(true)]).pieces
+    expect(piece.attempts.map((a) => [a.outcome, a.reason])).toEqual([['short', 'No owner.'], ['accepted', '']])
+  })
+  it('marks a reply written after the budget ran out', () => {
     expect(saved('completed', null, 'completed_degraded', [{ ...attempt, latency_ms: 5 }]).pieces[0].attempts[0].outcome).toBe('degraded')
   })
 })

@@ -8,10 +8,6 @@ from tokenwise.backend.config import Settings
 from tokenwise.backend.models.schemas import LLMResponse, Provider, TokenUsage
 
 
-# Thinking counts toward the output limit on both providers, so short replies need room on top of their own length.
-THINKING_ROOM = 4_000
-
-
 class LLMRunner:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
@@ -24,33 +20,15 @@ class LLMRunner:
         model_id: str,
         system_prompt: str,
         user_prompt: str,
-        max_output_tokens: int = 900,
-        json_mode: bool = False,
+        max_output_tokens: int,
     ) -> LLMResponse:
-        async def invoke_once() -> LLMResponse:
-            if provider == Provider.OPENAI:
-                return await self._call_openai(
-                    model_id=model_id,
-                    system_prompt=system_prompt,
-                    user_prompt=user_prompt,
-                    max_output_tokens=max_output_tokens,
-                    json_mode=json_mode,
-                )
-            return await self._call_anthropic(
-                model_id=model_id,
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-                max_output_tokens=max_output_tokens,
-            )
-
-        response = await invoke_once()
-        if response.output_text.strip() or response.cut_short:
-            return response
-
-        retry_response = await invoke_once()
-        if retry_response.output_text.strip():
-            return retry_response
-        return retry_response
+        call = self._call_openai if provider == Provider.OPENAI else self._call_anthropic
+        return await call(
+            model_id=model_id,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            max_output_tokens=max_output_tokens,
+        )
 
     async def _call_openai(
         self,
@@ -59,7 +37,6 @@ class LLMRunner:
         system_prompt: str,
         user_prompt: str,
         max_output_tokens: int,
-        json_mode: bool,
     ) -> LLMResponse:
         if not self.settings.openai_api_key:
             raise RuntimeError("OPENAI_API_KEY is required.")
@@ -72,8 +49,6 @@ class LLMRunner:
             ],
             "max_completion_tokens": max_output_tokens,
         }
-        if json_mode:
-            payload["response_format"] = {"type": "json_object"}
 
         start = time.perf_counter()
         async with httpx.AsyncClient(timeout=self.timeout) as client:

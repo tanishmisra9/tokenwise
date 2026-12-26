@@ -51,8 +51,32 @@ class RunEventType(str, Enum):
     SUBTASK_STARTED = "subtask_started"
     SUBTASK_COMPLETED = "subtask_completed"
     SUBTASK_ESCALATED = "subtask_escalated"
+    TASK_SPLIT = "task_split"
     RUN_COMPLETED = "run_completed"
     RUN_FAILED = "run_failed"
+
+
+class PieceStatus(str, Enum):
+    PENDING = "pending"
+    COMPLETED = "completed"
+    DEGRADED = "completed_degraded"  # finished on Tier 1 because the run had reached its budget
+    SPLIT = "split"  # cut off for length; the sections after it carry the answer
+    FAILED = "failed"
+
+
+# Every state but the first is final. SubTaskResult.settle is the only writer.
+PIECE_EDGES: dict[PieceStatus, set[PieceStatus]] = {
+    PieceStatus.PENDING: {
+        PieceStatus.COMPLETED,
+        PieceStatus.DEGRADED,
+        PieceStatus.SPLIT,
+        PieceStatus.FAILED,
+    },
+    PieceStatus.COMPLETED: set(),
+    PieceStatus.DEGRADED: set(),
+    PieceStatus.SPLIT: set(),
+    PieceStatus.FAILED: set(),
+}
 
 
 class TokenUsage(BaseModel):
@@ -91,7 +115,7 @@ class RouteDecision(BaseModel):
 class SubTask(BaseModel):
     id: str
     description: str
-    complexity: Complexity
+    complexity: Complexity = Complexity.MEDIUM
     depends_on: list[str] = Field(default_factory=list)
     output_format: OutputFormat = OutputFormat.PARAGRAPH
     routing_hint: RoutingHint = RoutingHint.GENERAL_REASONING
@@ -102,8 +126,8 @@ class ExecutionPlan(BaseModel):
 
     @model_validator(mode="after")
     def validate_plan(self) -> "ExecutionPlan":
-        if not 3 <= len(self.subtasks) <= 7:
-            raise ValueError("Execution plans must contain between 3 and 7 subtasks.")
+        if not 1 <= len(self.subtasks) <= 7:
+            raise ValueError("Execution plans must contain between 1 and 7 subtasks.")
 
         ids = {subtask.id for subtask in self.subtasks}
         if len(ids) != len(self.subtasks):
@@ -176,9 +200,16 @@ class LLMResponse(BaseModel):
     stop_reason: str | None = None
 
     @property
-    def cut_short(self) -> bool:
-        """The reply is not a finished answer, whatever text it holds."""
-        return self.stop_reason in ("max_tokens", "refusal", "length", "content_filter")
+    def cut_off(self) -> bool:
+        """The reply ran into the output limit."""
+        return self.stop_reason in ("max_tokens", "length")
+
+    @property
+    def problem(self) -> str | None:
+        """Why this is not a finished answer, or None if it is one."""
+        if self.cut_off or self.stop_reason in ("refusal", "content_filter"):
+            return f"Reply was cut short (stop_reason={self.stop_reason})."
+        return None if self.output_text.strip() else "The reply was empty."
 
 
 class SubTaskAttempt(BaseModel):
@@ -191,7 +222,6 @@ class SubTaskAttempt(BaseModel):
     completed_at: str | None = None
     usage: TokenUsage = Field(default_factory=TokenUsage)
     cost_usd: float = 0.0
-    baseline_cost_usd: float = 0.0
     latency_ms: int = 0
     output_text: str = ""
     validation: ValidationResult | None = None
@@ -203,16 +233,21 @@ class SubTaskResult(BaseModel):
     route: RouteDecision
     attempts: list[SubTaskAttempt] = Field(default_factory=list)
     final_output: str | None = None
-    status: str = "pending"
+    status: PieceStatus = PieceStatus.PENDING
     escalations: int = 0
+
+    def settle(self, status: PieceStatus) -> None:
+        if status not in PIECE_EDGES[self.status]:
+            raise ValueError(f"Piece {self.subtask.id} cannot go from {self.status.value} to {status.value}.")
+        self.status = status
 
 
 class RunStats(BaseModel):
     tokens_used: int = 0
     actual_cost_usd: float = 0.0
-    baseline_cost_usd: float = 0.0
-    saved_usd: float = 0.0
-    savings_pct: float = 0.0
+    planning_cost_usd: float = 0.0
+    planning_tokens: int = 0
+    counts_every_call: bool = False  # runs saved before 3.1.0 left out planning, checking and combining
     models_used: dict[str, int] = Field(default_factory=dict)
     escalations: int = 0
 
@@ -225,8 +260,7 @@ class HistoryRunSummary(BaseModel):
     completed_at: str | None = None
     error: str | None = None
     actual_cost_usd: float
-    saved_usd: float
-    savings_pct: float
+    counts_every_call: bool
     tokens_used: int
     escalations: int
 
@@ -235,18 +269,13 @@ class HistoryStats(BaseModel):
     total_runs: int = 0
     total_tokens: int = 0
     total_spent_usd: float = 0.0
-    total_saved_usd: float = 0.0
-    avg_savings_pct: float = 0.0
 
 
 class HistoryResponse(BaseModel):
     total_runs: int
     total_tokens: int
     total_spent_usd: float
-    total_saved_usd: float
-    avg_savings_pct: float
     runs: list[HistoryRunSummary]
-    routing_hint_breakdown: dict[str, dict[str, float | int]] = Field(default_factory=dict)
 
 
 class RunResult(BaseModel):

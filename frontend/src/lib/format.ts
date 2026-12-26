@@ -22,20 +22,15 @@ export function modelName(id: string) {
 export const PROVIDER = { openai: 'OpenAI', anthropic: 'Claude' } as const
 
 export const OUTCOME: Record<Outcome, string> = {
-  running: 'Running', accepted: 'Accepted', degraded: 'Accepted unchecked', short: 'Fell short', error: 'Failed', stopped: 'Stopped',
+  running: 'Running', accepted: 'Accepted', degraded: 'Accepted at budget limit', short: 'Fell short', error: 'Failed', stopped: 'Stopped',
 }
 export const PIECE: Record<PieceStatus, string> = {
-  waiting: 'Waiting', running: 'Running', accepted: 'Accepted', degraded: 'Accepted unchecked', failed: 'Failed', stopped: 'Stopped', skipped: 'Not started',
+  waiting: 'Waiting', running: 'Running', accepted: 'Accepted', degraded: 'Accepted at budget limit', split: 'Split into sections', failed: 'Failed', stopped: 'Stopped', skipped: 'Not started',
 }
 export const RUN: Record<RunStatus, string> = {
-  starting: 'Starting', planning: 'Planning', running: 'Running', completed: 'Finished', failed: 'Failed', stopped: 'Stopped',
+  starting: 'Starting', planning: 'Starting', running: 'Running', completed: 'Finished', failed: 'Failed', stopped: 'Stopped',
 }
 export const summaryStatus = (r: RunSummary) => (r.status === 'completed' ? RUN.completed : r.error === STOPPED ? RUN.stopped : RUN.failed)
-
-export const WORK: Record<string, string> = {
-  general_reasoning: 'Reasoning', structured_output: 'Structured data', instruction_following: 'Following instructions',
-  creative_synthesis: 'Writing', code_generation: 'Code',
-}
 
 /** The backend's error text in plain words where the wording is known; anything else is shown as it is. */
 export function plainReason(text: string) {
@@ -43,8 +38,8 @@ export function plainReason(text: string) {
   if (timeout) return `No reply within the ${Math.round(+timeout[1])} second limit.`
   const slow = /Latency threshold exceeded at (\d+) ms/.exec(text)
   if (slow) return `The reply took ${Math.round(+slow[1] / 1000)} seconds, longer than allowed.`
-  if (/stop_reason=max_tokens/.test(text)) return 'The reply was cut off at the length limit.'
-  if (/stop_reason=refusal/.test(text)) return 'The model declined to answer.'
+  if (/stop_reason=(max_tokens|length)/.test(text)) return 'The reply was cut off at the length limit.'
+  if (/stop_reason=(refusal|content_filter)/.test(text)) return 'The model declined to answer.'
   return text
 }
 
@@ -53,6 +48,8 @@ export function whyFailed(run: Run) {
   const m = /^Subtask (\S+) failed( validation)?(?: at Tier (\d))?: ([\s\S]*)$/.exec(run.error)
   const piece = m && run.pieces.find((p) => p.id === m[1])
   if (!piece) return plainReason(run.error)
+  if (/^The answer was too long/.test(m[4])) return m[4]
+  if (run.pieces.length === 1) return `No model gave a usable answer. ${plainReason(m[4])}`
   return `Piece ${piece.letter} ${m[2] ? `still fell short at Tier ${m[3]}` : 'got no usable reply from any model it tried'}. ${plainReason(m[4])}`
 }
 

@@ -3,7 +3,7 @@ export type Provider = 'openai' | 'anthropic'
 export type Tier = 1 | 2 | 3
 export type Floor = 'low' | 'medium' | 'high'
 export type Route = { tier: Tier; provider: Provider; model_id: string; forced_by_budget?: boolean }
-export type Stats = { actual_cost_usd: number; saved_usd: number; savings_pct: number }
+export type Stats = { actual_cost_usd: number; planning_cost_usd?: number; counts_every_call?: boolean }
 export type ApiSubtask = { id: string; description: string; depends_on: string[]; routing_hint: string }
 export type ApiAttempt = Route & {
   started_at: string
@@ -32,16 +32,13 @@ export type RunSummary = {
   completed_at: string | null
   error: string | null
   actual_cost_usd: number
-  saved_usd: number
-  savings_pct: number
+  counts_every_call: boolean // false for runs saved before 3.1.0, which left some calls out
   escalations: number
 }
 export type History = {
   total_runs: number
   total_spent_usd: number
-  total_saved_usd: number
   runs: RunSummary[]
-  routing_hint_breakdown: Record<string, { subtask_count: number; avg_savings_pct: number }>
 }
 
 export class ApiError extends Error {

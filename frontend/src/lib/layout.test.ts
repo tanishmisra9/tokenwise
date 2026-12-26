@@ -6,7 +6,7 @@ import type { Tier } from './api'
 let seed = 7
 const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n
 function randomPieces(): Piece[] {
-  return Array.from({ length: 3 + rnd(5) }, (_, i) => {
+  return Array.from({ length: 1 + rnd(7) }, (_, i) => {
     let tier = 1 + rnd(3)
     const attempts = Array.from({ length: rnd(5) === 0 ? 7 : rnd(5) }, () => {
       const a = { tier: tier as Tier, provider: 'openai' as const }
@@ -33,4 +33,12 @@ it('never draws a line through another stop, on 4,000 random runs', () => {
     }
   }
   expect(problems).toBe(0)
+})
+
+it('draws a one-stop Tier 2 run as a straight line', () => {
+  const piece = { id: 'task', deps: [], attempts: [{ tier: 2, provider: 'anthropic' }], planned: { tier: 2, provider: 'anthropic', model_id: '' } } as unknown as Piece
+  for (const vertical of [false, true]) {
+    const { task, answer, stops } = layout({ pieces: [piece], status: 'completed' }, vertical, 1022)
+    expect([task.y, answer.y]).toEqual([stops[0].y, stops[0].y])
+  }
 })

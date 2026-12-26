@@ -16,14 +16,10 @@ class Settings(BaseSettings):
     daily_budget_usd: float = Field(default=10.0, alias="TOKENWISE_DAILY_BUDGET_USD")
     max_task_length: int = Field(default=2000, alias="TOKENWISE_MAX_TASK_LENGTH")
     max_concurrent_runs: int = Field(default=3, alias="TOKENWISE_MAX_CONCURRENT_RUNS")
-    request_timeout_seconds: float = 90.0
-    tier1_timeout_seconds: float = Field(default=15.0, alias="TOKENWISE_TIER1_TIMEOUT")
-    tier2_timeout_seconds: float = Field(default=30.0, alias="TOKENWISE_TIER2_TIMEOUT")
-    tier3_timeout_seconds: float = Field(default=90.0, alias="TOKENWISE_TIER3_TIMEOUT")
-    tier1_max_output_tokens: int = Field(default=1500, alias="TOKENWISE_TIER1_MAX_OUTPUT_TOKENS")
-    tier2_max_output_tokens: int = Field(default=3000, alias="TOKENWISE_TIER2_MAX_OUTPUT_TOKENS")
-    tier3_max_output_tokens: int = Field(default=6000, alias="TOKENWISE_TIER3_MAX_OUTPUT_TOKENS")
-    latency_threshold_ms: int = 18_000
+    # A full-length reply took up to about 160 seconds at the slowest speed measured (100 tokens a second).
+    request_timeout_seconds: float = Field(default=180.0, alias="TOKENWISE_REQUEST_TIMEOUT")
+    # Thinking counts toward this limit. A whole answer that reaches it is split into sections.
+    max_output_tokens: int = Field(default=16_000, alias="TOKENWISE_MAX_OUTPUT_TOKENS")
     recent_runs_limit: int = 8
     cors_origins: list[str] = Field(
         default=[
@@ -37,7 +33,6 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = Field(default=None, alias="ANTHROPIC_API_KEY")
     openai_base_url: str = Field(default="https://api.openai.com/v1", alias="TOKENWISE_OPENAI_BASE_URL")
     anthropic_base_url: str = Field(default="https://api.anthropic.com/v1", alias="TOKENWISE_ANTHROPIC_BASE_URL")
-    meta_agent_provider: Provider = Field(default=Provider.OPENAI, alias="TOKENWISE_META_AGENT_PROVIDER")
 
     openai_tier1_model_id: str = Field(default="gpt-6-luna", alias="TOKENWISE_OPENAI_TIER1_MODEL_ID")
     openai_tier2_model_id: str = Field(default="gpt-6.2-sol", alias="TOKENWISE_OPENAI_TIER2_MODEL_ID")

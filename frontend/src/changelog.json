@@ -1,5 +1,16 @@
 [
   {
+    "version": "3.1.0",
+    "date": "2026-12-26",
+    "changes": [
+      "A task is now answered by one model call instead of being split into three to seven pieces. In our own test of 24 tasks, one call was cheaper, faster and right more often.",
+      "If a call fails, is declined or comes back empty, the other provider takes over, and then a stronger model.",
+      "An answer too long for one reply is written in sections and joined.",
+      "Costs now count every call. The savings figure is gone, because it left calls out and compared against a price nobody would pay.",
+      "Runs made before this version still open. Their costs are marked as partial."
+    ]
+  },
+  {
     "version": "3.0.1",
     "date": "2026-12-26",
     "changes": [

@@ -60,7 +60,7 @@ export function layout(run: Pick<Run, 'pieces' | 'status'>, vertical: boolean, a
       n.lanes[tier] = lane
     }
     laneCount[tier] = Math.max(1, lanes.length)
-    const size = Math.max(laneCount[tier] * lanePitch + pad * 2 + head - 8, vertical ? 84 : 92)
+    const size = Math.max(laneCount[tier] * lanePitch + pad * 2 + head - 8, vertical ? 84 : 104)
     bands.push({ tier, start: offset, size })
     offset += size + 6
   }
@@ -74,11 +74,13 @@ export function layout(run: Pick<Run, 'pieces' | 'status'>, vertical: boolean, a
     return band.start + head + (band.size - head) / 2 + (lane - (laneCount[tier] - 1) / 2) * lanePitch
   }
 
-  const task = { x: along(0), y: cross / 2 }
-  const answer = { x: along(last), y: cross / 2 }
+  const placed = new Map(nodes.map((n) => [n.piece.id, n.stops.map((s, i): Stop => ({ ...s, piece: n.piece, index: i, x: along(n.column + i), y: across(s.tier, n.lanes[s.tier]!) }))]))
+  // The ends sit mid-map, or level with the nearest stop when that is close, so a one-stop run is a straight line.
+  const level = (y = cross / 2) => (Math.abs(y - cross / 2) < lanePitch / 2 ? y : cross / 2)
+  const task = { x: along(0), y: level(nodes[0] && placed.get(nodes[0].piece.id)![0].y) }
+  const answer = { x: along(last), y: level(nodes.length ? placed.get(nodes.at(-1)!.piece.id)!.at(-1)!.y : undefined) }
   const stops: Stop[] = []
   const links: Link[] = []
-  const placed = new Map(nodes.map((n) => [n.piece.id, n.stops.map((s, i): Stop => ({ ...s, piece: n.piece, index: i, x: along(n.column + i), y: across(s.tier, n.lanes[s.tier]!) }))]))
   for (const { piece } of nodes) {
     const own = placed.get(piece.id)!
     stops.push(...own)

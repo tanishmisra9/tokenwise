@@ -5,13 +5,10 @@ import json
 import httpx
 import pytest
 
-from tokenwise.backend.agents.composer import ComposerAgent
-from tokenwise.backend.agents.orchestrator import OrchestratorAgent
-from tokenwise.backend.agents.validator import ValidatorAgent
 from tokenwise.backend.config import Settings, build_model_registry
 from tokenwise.backend.execution import runner as runner_module
 from tokenwise.backend.execution.runner import LLMRunner
-from tokenwise.backend.models.schemas import OutputFormat, Provider, RoutingHint
+from tokenwise.backend.models.schemas import Provider
 
 
 @pytest.fixture
@@ -50,6 +47,7 @@ async def generate(runner: LLMRunner, provider: Provider, model_id: str):
         model_id=model_id,
         system_prompt="system",
         user_prompt="user",
+        max_output_tokens=100,
     )
 
 
@@ -60,7 +58,7 @@ async def test_anthropic_request_has_no_temperature(http_runner):
 
     assert "temperature" not in sent[0]
     assert response.stop_reason == "end_turn"
-    assert not response.cut_short
+    assert response.problem is None
 
 
 def openai_reply(text: str | None, finish_reason: str) -> dict:
@@ -74,35 +72,26 @@ async def test_openai_request_has_no_temperature(http_runner):
 
     assert "temperature" not in sent[0]
     assert [message["role"] for message in sent[0]["messages"]] == ["system", "user"]
-    assert not response.cut_short
+    assert response.problem is None
 
 
-@pytest.mark.parametrize("finish_reason", ["length", "content_filter"])
-async def test_empty_cut_short_openai_reply_is_not_resent(http_runner, finish_reason):
-    runner, sent = http_runner(openai_reply(None, finish_reason))
+@pytest.mark.parametrize("provider, reply, cut_off, problem", [
+    (Provider.OPENAI, openai_reply("half", "length"), True, "length"),
+    (Provider.OPENAI, openai_reply(None, "content_filter"), False, "content_filter"),
+    (Provider.OPENAI, openai_reply(None, "stop"), False, "empty"),
+    (Provider.ANTHROPIC, anthropic_reply("half", "max_tokens"), True, "max_tokens"),
+    (Provider.ANTHROPIC, anthropic_reply("", "refusal"), False, "refusal"),
+    (Provider.ANTHROPIC, anthropic_reply("  ", "end_turn"), False, "empty"),
+])
+async def test_unusable_replies_are_named_and_never_resent(http_runner, provider, reply, cut_off, problem):
+    """A hidden second call would cost money the run never reports."""
+    runner, sent = http_runner(reply)
 
-    response = await generate(runner, Provider.OPENAI, "gpt-6-luna")
-
-    assert len(sent) == 1
-    assert response.cut_short
-
-
-@pytest.mark.parametrize("stop_reason", ["refusal", "max_tokens"])
-async def test_empty_cut_short_reply_is_not_resent(http_runner, stop_reason):
-    runner, sent = http_runner(anthropic_reply("", stop_reason))
-
-    response = await generate(runner, Provider.ANTHROPIC, "claude-haiku-5-5")
+    response = await generate(runner, provider, "m")
 
     assert len(sent) == 1
-    assert response.cut_short
-
-
-async def test_ordinary_empty_anthropic_reply_is_resent_once(http_runner):
-    runner, sent = http_runner(anthropic_reply("", "end_turn"))
-
-    await generate(runner, Provider.ANTHROPIC, "claude-haiku-5-5")
-
-    assert len(sent) == 2
+    assert response.cut_off is cut_off
+    assert problem in response.problem
 
 
 @pytest.mark.parametrize("provider, expected", [
@@ -122,20 +111,3 @@ def test_default_models_and_prices(monkeypatch, provider, expected):
         )
         for tier in (1, 2, 3)
     ] == expected
-
-
-@pytest.mark.parametrize("provider", list(Provider))
-async def test_short_replies_leave_room_to_think(
-    mock_runner, llm_response_factory, plan_factory, subtask_factory, provider
-):
-    mock_runner.queue_response(llm_response_factory(plan_factory().model_dump_json()))
-    mock_runner.queue_response(llm_response_factory('{"passed": true, "reason": ""}'))
-
-    await OrchestratorAgent(mock_runner, provider, "m").create_plan("task")
-    await ValidatorAgent(mock_runner, provider, "m").validate(
-        subtask_factory(), "text", RoutingHint.GENERAL_REASONING, OutputFormat.PARAGRAPH
-    )
-    await ComposerAgent(mock_runner, provider, "m").compose("task", [])
-
-    limits = [call.kwargs["max_output_tokens"] for call in mock_runner.generate.await_args_list]
-    assert limits == [5_000, 4_250, 5_200]
