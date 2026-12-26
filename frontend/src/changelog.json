@@ -1,0 +1,56 @@
+[
+  {
+    "version": "3.1.0",
+    "date": "2026-12-26",
+    "changes": [
+      "A task is now answered by one model call instead of being split into three to seven pieces. In our own test of 24 tasks, one call was cheaper, faster and right more often.",
+      "If a call fails, is declined or comes back empty, the other provider takes over, and then a stronger model.",
+      "An answer too long for one reply is written in sections and joined.",
+      "Costs now count every call. The savings figure is gone, because it left calls out and compared against a price nobody would pay.",
+      "Runs made before this version still open. Their costs are marked as partial."
+    ]
+  },
+  {
+    "version": "3.0.1",
+    "date": "2026-12-26",
+    "changes": [
+      "OpenAI calls use current models: GPT-6 Luna, GPT-6.2 Sol and GPT-6.3 Astra. The old ones have shut down or will on January 14, 2027.",
+      "OpenAI replies that are cut off now move to another model, as Claude's already did."
+    ]
+  },
+  {
+    "version": "3.0.0",
+    "date": "2026-12-26",
+    "changes": [
+      "The whole site is new. A run is now drawn as a map: its pieces start together, climb a tier when a model falls short, and meet at the answer.",
+      "Selecting a stop on the map shows the model, time, cost and the reason the piece moved on.",
+      "Every run has its own page that survives a refresh, and every past run can be opened from the new Ledger.",
+      "The home page explains the idea with a sample run you can play.",
+      "There are light and dark colours, and the site works on phones and with a keyboard.",
+      "The made-up price estimate is gone. The task box shows what your past runs cost instead."
+    ]
+  },
+  {
+    "version": "2.0.1",
+    "date": "2026-12-26",
+    "changes": [
+      "Claude calls use current models: Haiku 5.5, Sonnet 5.6 and Opus 5.6.",
+      "Replies that are cut off or declined move to another model instead of being checked as finished work.",
+      "A retry now tells the model why its last reply fell short."
+    ]
+  },
+  {
+    "version": "2.0.0",
+    "date": "2026-04-14",
+    "changes": [
+      "The dashboard became a single column with a live timeline.",
+      "Pieces that don't depend on each other run at the same time.",
+      "A run can be stopped, and there are limits on spending and on runs at once."
+    ]
+  },
+  {
+    "version": "1.0.0",
+    "date": "2026-04-13",
+    "changes": ["First version: split a task, send each piece to a model tier, check it, and combine the results."]
+  }
+]

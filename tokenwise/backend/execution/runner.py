@@ -20,36 +20,15 @@ class LLMRunner:
         model_id: str,
         system_prompt: str,
         user_prompt: str,
-        max_output_tokens: int = 900,
-        temperature: float = 0.2,
-        json_mode: bool = False,
+        max_output_tokens: int,
     ) -> LLMResponse:
-        async def invoke_once() -> LLMResponse:
-            if provider == Provider.OPENAI:
-                return await self._call_openai(
-                    model_id=model_id,
-                    system_prompt=system_prompt,
-                    user_prompt=user_prompt,
-                    max_output_tokens=max_output_tokens,
-                    temperature=temperature,
-                    json_mode=json_mode,
-                )
-            return await self._call_anthropic(
-                model_id=model_id,
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-                max_output_tokens=max_output_tokens,
-                temperature=temperature,
-            )
-
-        response = await invoke_once()
-        if response.output_text.strip():
-            return response
-
-        retry_response = await invoke_once()
-        if retry_response.output_text.strip():
-            return retry_response
-        return retry_response
+        call = self._call_openai if provider == Provider.OPENAI else self._call_anthropic
+        return await call(
+            model_id=model_id,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            max_output_tokens=max_output_tokens,
+        )
 
     async def _call_openai(
         self,
@@ -58,31 +37,18 @@ class LLMRunner:
         system_prompt: str,
         user_prompt: str,
         max_output_tokens: int,
-        temperature: float,
-        json_mode: bool,
     ) -> LLMResponse:
         if not self.settings.openai_api_key:
             raise RuntimeError("OPENAI_API_KEY is required.")
 
-        is_o1_family = model_id.startswith("o1")
-
-        if is_o1_family:
-            messages = [{"role": "user", "content": f"{system_prompt}\n\n{user_prompt}"}]
-        else:
-            messages = [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ]
-
         payload = {
             "model": model_id,
-            "messages": messages,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
             "max_completion_tokens": max_output_tokens,
         }
-        if not is_o1_family:
-            payload["temperature"] = temperature
-        if json_mode:
-            payload["response_format"] = {"type": "json_object"}
 
         start = time.perf_counter()
         async with httpx.AsyncClient(timeout=self.timeout) as client:
@@ -97,7 +63,8 @@ class LLMRunner:
         latency_ms = int((time.perf_counter() - start) * 1000)
         response.raise_for_status()
         body = response.json()
-        content = body["choices"][0]["message"]["content"]
+        choice = body["choices"][0]
+        content = choice["message"]["content"]
         usage = body.get("usage", {})
         return LLMResponse(
             output_text=content or "",
@@ -106,6 +73,7 @@ class LLMRunner:
                 output=int(usage.get("completion_tokens", 0)),
             ),
             latency_ms=latency_ms,
+            stop_reason=choice.get("finish_reason"),
         )
 
     async def _call_anthropic(
@@ -115,7 +83,6 @@ class LLMRunner:
         system_prompt: str,
         user_prompt: str,
         max_output_tokens: int,
-        temperature: float,
     ) -> LLMResponse:
         if not self.settings.anthropic_api_key:
             raise RuntimeError("ANTHROPIC_API_KEY is required.")
@@ -134,7 +101,6 @@ class LLMRunner:
                     "system": system_prompt,
                     "messages": [{"role": "user", "content": user_prompt}],
                     "max_tokens": max_output_tokens,
-                    "temperature": temperature,
                 },
             )
         latency_ms = int((time.perf_counter() - start) * 1000)
@@ -149,4 +115,5 @@ class LLMRunner:
                 output=int(usage.get("output_tokens", 0)),
             ),
             latency_ms=latency_ms,
+            stop_reason=body.get("stop_reason"),
         )

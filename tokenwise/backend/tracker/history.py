@@ -5,7 +5,17 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from threading import Lock
 
-from tokenwise.backend.models.schemas import HistoryResponse, HistoryRunSummary, HistoryStats, RunResult
+from tokenwise.backend.models.schemas import (
+    ExecutionPlan,
+    HistoryResponse,
+    HistoryRunSummary,
+    HistoryStats,
+    RouteDecision,
+    RunResult,
+    RunStats,
+    SubTaskAttempt,
+    SubTaskResult,
+)
 from tokenwise.backend.utils import safe_preview
 
 
@@ -101,7 +111,7 @@ class HistoryStore:
                         subtask_result.subtask.complexity.value,
                         subtask_result.subtask.output_format.value,
                         subtask_result.subtask.routing_hint.value,
-                        subtask_result.status,
+                        subtask_result.status.value,
                         subtask_result.final_output,
                         subtask_result.route.model_dump_json(),
                         json.dumps([attempt.model_dump(mode="json") for attempt in subtask_result.attempts]),
@@ -110,17 +120,14 @@ class HistoryStore:
                 )
             connection.commit()
 
-    def get_history_response(self) -> HistoryResponse:
+    def get_history_response(self, limit: int | None = None) -> HistoryResponse:
         stats = self.get_history_stats()
-        runs = self.list_recent_runs()
+        runs = self.list_recent_runs(limit)
         return HistoryResponse(
             total_runs=stats.total_runs,
             total_tokens=stats.total_tokens,
             total_spent_usd=stats.total_spent_usd,
-            total_saved_usd=stats.total_saved_usd,
-            avg_savings_pct=stats.avg_savings_pct,
             runs=runs,
-            routing_hint_breakdown=self.get_routing_hint_breakdown(),
         )
 
     def get_history_stats(self) -> HistoryStats:
@@ -132,35 +139,28 @@ class HistoryStore:
         total_runs = len(row)
         total_tokens = 0
         total_spent = 0.0
-        total_saved = 0.0
-        total_savings_pct = 0.0
 
         for item in row:
             stats = json.loads(item["run_stats_json"])
             total_tokens += int(stats.get("tokens_used", 0))
             total_spent += float(stats.get("actual_cost_usd", 0.0))
-            total_saved += float(stats.get("saved_usd", 0.0))
-            total_savings_pct += float(stats.get("savings_pct", 0.0))
 
-        avg_savings = round(total_savings_pct / total_runs, 2) if total_runs else 0.0
         return HistoryStats(
             total_runs=total_runs,
             total_tokens=total_tokens,
             total_spent_usd=round(total_spent, 6),
-            total_saved_usd=round(total_saved, 6),
-            avg_savings_pct=avg_savings,
         )
 
-    def list_recent_runs(self) -> list[HistoryRunSummary]:
+    def list_recent_runs(self, limit: int | None = None) -> list[HistoryRunSummary]:
         with self._lock, self._connect() as connection:
             rows = connection.execute(
                 """
-                SELECT run_id, task, status, started_at, run_stats_json
+                SELECT run_id, task, status, started_at, completed_at, error, run_stats_json
                 FROM runs
                 ORDER BY started_at DESC
                 LIMIT ?
                 """,
-                (self.recent_runs_limit,),
+                (limit or self.recent_runs_limit,),
             ).fetchall()
 
         summaries: list[HistoryRunSummary] = []
@@ -172,14 +172,49 @@ class HistoryStore:
                     task_preview=safe_preview(row["task"]),
                     status=row["status"],
                     created_at=row["started_at"],
+                    completed_at=row["completed_at"],
+                    error=row["error"],
                     actual_cost_usd=float(stats.get("actual_cost_usd", 0.0)),
-                    saved_usd=float(stats.get("saved_usd", 0.0)),
-                    savings_pct=float(stats.get("savings_pct", 0.0)),
+                    counts_every_call=bool(stats.get("counts_every_call", False)),
                     tokens_used=int(stats.get("tokens_used", 0)),
                     escalations=int(stats.get("escalations", 0)),
                 )
             )
         return summaries
+
+    def get_run(self, run_id: str) -> RunResult | None:
+        with self._lock, self._connect() as connection:
+            run = connection.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+            rows = connection.execute("SELECT * FROM subtasks WHERE run_id = ? ORDER BY id", (run_id,)).fetchall()
+        if run is None:
+            return None
+
+        plan = ExecutionPlan.model_validate_json(run["plan_json"]) if run["plan_json"] else None
+        subtasks = {subtask.id: subtask for subtask in plan.subtasks} if plan else {}
+        return RunResult(
+            run_id=run["run_id"],
+            task=run["task"],
+            started_at=run["started_at"],
+            completed_at=run["completed_at"],
+            status=run["status"],
+            budget_cap_usd=run["budget_cap_usd"],
+            budget_locked=bool(run["budget_locked"]),
+            plan=plan,
+            subtask_results=[
+                SubTaskResult(
+                    subtask=subtasks[row["subtask_id"]],
+                    route=RouteDecision.model_validate_json(row["route_json"]),
+                    attempts=[SubTaskAttempt.model_validate(item) for item in json.loads(row["attempts_json"])],
+                    final_output=row["final_output"],
+                    status=row["status"],
+                    escalations=row["escalations"],
+                )
+                for row in rows
+            ],
+            final_output=run["final_output"],
+            run_stats=RunStats.model_validate_json(run["run_stats_json"]),
+            error=run["error"],
+        )
 
     def get_started_today_spend_utc(self) -> float:
         now = datetime.now(timezone.utc)
@@ -199,44 +234,3 @@ class HistoryStore:
             ).fetchone()
 
         return round(float(row["total"] or 0.0), 6)
-
-    def get_routing_hint_breakdown(self) -> dict[str, dict[str, float | int]]:
-        with self._lock, self._connect() as connection:
-            rows = connection.execute(
-                """
-                SELECT routing_hint, attempts_json
-                FROM subtasks
-                """
-            ).fetchall()
-
-        breakdown: dict[str, dict[str, float | int]] = {}
-        actual_totals: dict[str, float] = {}
-        baseline_totals: dict[str, float] = {}
-
-        for row in rows:
-            routing_hint = row["routing_hint"]
-            attempts = json.loads(row["attempts_json"] or "[]")
-            entry = breakdown.setdefault(
-                routing_hint,
-                {
-                    "subtask_count": 0,
-                    "avg_savings_pct": 0.0,
-                },
-            )
-            entry["subtask_count"] = int(entry["subtask_count"]) + 1
-
-            for attempt in attempts:
-                actual_totals[routing_hint] = actual_totals.get(routing_hint, 0.0) + float(attempt.get("cost_usd", 0.0))
-                baseline_totals[routing_hint] = baseline_totals.get(routing_hint, 0.0) + float(
-                    attempt.get("baseline_cost_usd", 0.0)
-                )
-
-        for routing_hint, entry in breakdown.items():
-            baseline_total = baseline_totals.get(routing_hint, 0.0)
-            actual_total = actual_totals.get(routing_hint, 0.0)
-            if baseline_total > 0:
-                entry["avg_savings_pct"] = round(((baseline_total - actual_total) / baseline_total) * 100, 2)
-            else:
-                entry["avg_savings_pct"] = 0.0
-
-        return breakdown

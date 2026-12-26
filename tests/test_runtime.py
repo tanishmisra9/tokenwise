@@ -1,503 +1,200 @@
 from __future__ import annotations
 
 import asyncio
-import re
-from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from tokenwise.backend.execution.runner import LLMRunner
-from tokenwise.backend.models.schemas import (
-    Complexity,
-    LLMResponse,
-    OutputFormat,
-    Provider,
-    QualityFloor,
-    RoutingHint,
-    RunRequest,
-    TokenUsage,
-    ValidationResult,
-)
+from tokenwise.backend.agents import planner
+from tokenwise.backend.models.schemas import PIECE_EDGES, PieceStatus, QualityFloor, RunRequest
+from tokenwise.backend.runtime import SINGLE_CALL_SYSTEM
+
+PLAN = '{"sections": ["Part one", "Part two", "Part three"]}'
+SONNET, SOL = "claude-sonnet-5-6", "gpt-6.2-sol"
 
 
-def extract_subtask_id(user_prompt: str) -> str:
-    match = re.search(r"Assigned subtask \(([^)]+)\)", user_prompt)
-    return match.group(1) if match else "unknown"
+@pytest.fixture
+def reply(llm_response_factory):
+    return llm_response_factory
 
 
-def backlog_events(coordinator, run_id: str):
-    return coordinator.event_hub.ensure_run(run_id).backlog
+@pytest.fixture
+def cut(reply):
+    return reply("half an ans", stop_reason="max_tokens")
 
 
-def find_events(events, event_name: str):
-    return [event for event in events if event.event.value == event_name]
+@pytest.fixture
+def play(coordinator_factory, mock_settings, mock_runner):
+    """Runs a task against queued replies (an exception is raised). Returns the events and the saved run."""
+
+    async def _play(*replies, task="Do it.", before=None, settings=None, **request):
+        for item in replies:
+            mock_runner._queue.append(item)
+        coordinator = coordinator_factory(settings=settings or mock_settings(), runner=mock_runner)
+        if before:
+            before(coordinator)
+        await coordinator.run("run_1", RunRequest(task=task, **request))
+        assert not mock_runner._queue, "some replies were never asked for"
+        return coordinator.event_hub.ensure_run("run_1").backlog, coordinator.history_store.get_run("run_1")
+
+    return _play
 
 
-@pytest.mark.asyncio
-async def test_full_happy_path_emits_run_completed_with_correct_payload(
-    coordinator_factory,
-    mock_settings,
-    mock_runner,
-    llm_response_factory,
-    subtask_factory,
-    plan_factory,
-):
-    plan = plan_factory(
-        [
-            subtask_factory(id="task_1", complexity=Complexity.LOW),
-            subtask_factory(id="task_2", complexity=Complexity.MEDIUM, depends_on=["task_1"]),
-            subtask_factory(id="task_3", complexity=Complexity.LOW, depends_on=["task_2"]),
-        ]
-    )
-    orchestrator = Mock()
-    orchestrator.create_plan = AsyncMock(return_value=plan)
-    validator = Mock()
-    validator.validate = AsyncMock(return_value=ValidationResult(passed=True, reason="Looks good."))
-    composer = Mock()
-    composer.compose = AsyncMock(return_value="Final composed answer")
-    mock_runner.queue_response(llm_response_factory("task 1 output"))
-    mock_runner.queue_response(llm_response_factory("task 2 output"))
-    mock_runner.queue_response(llm_response_factory("task 3 output"))
-    coordinator = coordinator_factory(
-        settings=mock_settings(),
-        runner=mock_runner,
-        orchestrator=orchestrator,
-        validator=validator,
-        composer=composer,
-    )
-
-    await coordinator.run("run_happy", RunRequest(task="Prepare an answer.", quality_floor=QualityFloor.MEDIUM))
-
-    events = backlog_events(coordinator, "run_happy")
-    assert [event.event.value for event in events][-1] == "run_completed"
-    assert events[-1].payload["final_output"] == "Final composed answer"
-    assert events[-1].payload["run_stats"]["tokens_used"] > 0
+def names(events):
+    return [event.event.value for event in events]
 
 
-@pytest.mark.asyncio
-async def test_budget_lock_force_routes_remaining_subtasks_to_tier_one(
-    coordinator_factory,
-    mock_settings,
-    mock_runner,
-    llm_response_factory,
-    subtask_factory,
-    plan_factory,
-):
-    plan = plan_factory(
-        [
-            subtask_factory(id="task_1", complexity=Complexity.LOW),
-            subtask_factory(id="task_2", complexity=Complexity.MEDIUM, depends_on=["task_1"]),
-            subtask_factory(id="task_3", complexity=Complexity.LOW, depends_on=["task_2"]),
-        ]
-    )
-    orchestrator = Mock()
-    orchestrator.create_plan = AsyncMock(return_value=plan)
-    validator = Mock()
-    validator.validate = AsyncMock(return_value=ValidationResult(passed=True, reason="Looks good."))
-    composer = Mock()
-    composer.compose = AsyncMock(return_value="Final output")
-
-    expensive_response = llm_response_factory(
-        "expensive output",
-        input_tokens=5_000,
-        output_tokens=5_000,
-        latency_ms=200,
-    )
-    mock_runner.queue_response(expensive_response)
-    mock_runner.queue_response(llm_response_factory("budget-locked task 2"))
-    mock_runner.queue_response(llm_response_factory("budget-locked task 3"))
-    coordinator = coordinator_factory(
-        settings=mock_settings(),
-        runner=mock_runner,
-        orchestrator=orchestrator,
-        validator=validator,
-        composer=composer,
-    )
-
-    await coordinator.run(
-        "run_budget_lock",
-        RunRequest(task="Generate a layered answer.", budget_cap_usd=0.001, quality_floor=QualityFloor.MEDIUM),
-    )
-
-    events = backlog_events(coordinator, "run_budget_lock")
-    budget_events = [
-        event for event in events if event.event.value == "subtask_escalated" and event.payload.get("action") == "budget_lock"
-    ]
-    degraded_events = [
-        event for event in events if event.event.value == "subtask_completed" and event.payload.get("degraded") is True
-    ]
-    assert budget_events
-    assert degraded_events
+def models(run):
+    return [attempt.model_id for piece in run.subtask_results for attempt in piece.attempts]
 
 
-@pytest.mark.asyncio
-async def test_validation_failure_at_tier_three_emits_run_failed(
-    coordinator_factory,
-    mock_settings,
-    mock_runner,
-    llm_response_factory,
-    subtask_factory,
-    plan_factory,
-):
-    plan = plan_factory(
-        [
-            subtask_factory(id="task_1", complexity=Complexity.LOW),
-            subtask_factory(id="task_2", complexity=Complexity.LOW, depends_on=["task_1"]),
-            subtask_factory(id="task_3", complexity=Complexity.LOW, depends_on=["task_2"]),
-        ]
-    )
-    orchestrator = Mock()
-    orchestrator.create_plan = AsyncMock(return_value=plan)
-    validator = Mock()
-    validator.validate = AsyncMock(return_value=ValidationResult(passed=False, reason="Still not good enough."))
-    composer = Mock()
-    composer.compose = AsyncMock(return_value="unused")
-    mock_runner.queue_response(llm_response_factory("first failed attempt"))
-    mock_runner.queue_response(llm_response_factory("second failed attempt"))
-    coordinator = coordinator_factory(
-        settings=mock_settings(),
-        runner=mock_runner,
-        orchestrator=orchestrator,
-        validator=validator,
-        composer=composer,
-    )
-
-    await coordinator.run(
-        "run_failure",
-        RunRequest(task="Answer carefully.", quality_floor=QualityFloor.HIGH),
-    )
-
-    events = backlog_events(coordinator, "run_failure")
-    event_names = [event.event.value for event in events]
-    assert event_names[-1] == "run_failed"
-    assert "run_completed" not in event_names
+def calls(mock_runner):
+    return [call.kwargs for call in mock_runner.generate.await_args_list]
 
 
-@pytest.mark.asyncio
-async def test_orchestrator_failure_emits_run_failed_immediately(coordinator_factory, mock_settings):
-    orchestrator = Mock()
-    orchestrator.create_plan = AsyncMock(side_effect=RuntimeError("Planner unavailable"))
-    validator = Mock()
-    validator.validate = AsyncMock()
-    composer = Mock()
-    composer.compose = AsyncMock()
-    runner = Mock()
-    runner.generate = AsyncMock()
-    coordinator = coordinator_factory(
-        settings=mock_settings(),
-        runner=runner,
-        orchestrator=orchestrator,
-        validator=validator,
-        composer=composer,
-    )
+async def test_ordinary_task_is_one_call_with_the_task_as_written(play, reply, mock_runner):
+    events, run = await play(reply("the answer"), task="Write a haiku.")
 
-    await coordinator.run("run_orchestrator_error", RunRequest(task="Break down this task."))
-
-    events = backlog_events(coordinator, "run_orchestrator_error")
-    assert [event.event.value for event in events][-1] == "run_failed"
-    runner.generate.assert_not_awaited()
+    [call] = calls(mock_runner)
+    assert (call["model_id"], call["system_prompt"], call["user_prompt"]) == (SONNET, SINGLE_CALL_SYSTEM, "Write a haiku.")
+    assert call["max_output_tokens"] == 16_000
+    assert names(events) == ["run_started", "plan_ready", "subtask_started", "subtask_completed", "run_completed"]
+    assert run.status == "completed" and run.final_output == "the answer"
+    # 120 tokens in at $2 and 80 out at $10 per million.
+    assert run.run_stats.actual_cost_usd == pytest.approx(0.00104)
+    assert run.run_stats.counts_every_call
 
 
-@pytest.mark.asyncio
-async def test_parallel_execution_launches_independent_subtasks_concurrently(
-    coordinator_factory,
-    mock_settings,
-    subtask_factory,
-    plan_factory,
-):
-    plan = plan_factory(
-        [
-            subtask_factory(id="task_1", complexity=Complexity.LOW),
-            subtask_factory(id="task_2", complexity=Complexity.LOW),
-            subtask_factory(id="task_3", complexity=Complexity.MEDIUM, depends_on=["task_1", "task_2"]),
-        ]
-    )
-    active_calls = 0
-    max_concurrent = 0
+@pytest.mark.parametrize("bad", ["error", "empty", "refusal", "timeout"])
+async def test_unusable_reply_goes_to_the_other_provider(play, reply, mock_settings, mock_runner, bad):
+    async def never(**kwargs):
+        await asyncio.sleep(5)
 
-    async def generate(**kwargs):
-        nonlocal active_calls, max_concurrent
-        subtask_id = extract_subtask_id(kwargs["user_prompt"])
-        active_calls += 1
-        max_concurrent = max(max_concurrent, active_calls)
-        try:
-            if subtask_id in {"task_1", "task_2"}:
-                await asyncio.sleep(0.05)
-            return LLMResponse(
-                output_text=f"{subtask_id} done",
-                usage=TokenUsage(input=100, output=50),
-                latency_ms=80,
-            )
-        finally:
-            active_calls -= 1
+    first = {
+        "error": RuntimeError("HTTP 529"), "empty": reply("  "), "refusal": reply("", stop_reason="refusal"), "timeout": never,
+    }[bad]
+    events, run = await play(first, reply("fine"), settings=mock_settings(request_timeout_seconds=0.02))
 
-    runner = Mock()
-    runner.generate = AsyncMock(side_effect=generate)
-    orchestrator = Mock()
-    orchestrator.create_plan = AsyncMock(return_value=plan)
-    validator = Mock()
-    validator.validate = AsyncMock(return_value=ValidationResult(passed=True, reason="Looks good."))
-    composer = Mock()
-    composer.compose = AsyncMock(return_value="Composed output")
-    coordinator = coordinator_factory(
-        settings=mock_settings(),
-        runner=runner,
-        orchestrator=orchestrator,
-        validator=validator,
-        composer=composer,
-    )
-
-    await coordinator.run("run_parallel", RunRequest(task="Gather two inputs then synthesize.", quality_floor=QualityFloor.LOW))
-
-    assert max_concurrent >= 2
+    assert models(run) == [SONNET, SOL]
+    assert run.status == "completed" and run.final_output == "fine"
+    assert run.subtask_results[0].attempts[0].error
+    [change] = [e.payload for e in events if e.event.value == "subtask_escalated"]
+    assert change["action"] == "provider_fallback"
+    # Refused and empty replies are billed; the others report no usage.
+    assert run.subtask_results[0].attempts[0].cost_usd == (0.00104 if bad in ("empty", "refusal") else 0)
 
 
-@pytest.mark.asyncio
-async def test_cancellation_mid_run_emits_run_failed(
-    coordinator_factory,
-    mock_settings,
-    subtask_factory,
-    plan_factory,
-):
-    plan = plan_factory(
-        [
-            subtask_factory(id="task_1", complexity=Complexity.LOW),
-            subtask_factory(id="task_2", complexity=Complexity.LOW, depends_on=["task_1"]),
-            subtask_factory(id="task_3", complexity=Complexity.LOW, depends_on=["task_2"]),
-        ]
-    )
+async def test_tries_every_model_from_the_start_tier_up_then_fails(play):
+    _, run = await play(*[RuntimeError(f"down {n}") for n in range(4)])
 
-    async def generate(**kwargs):
-        await asyncio.sleep(0.05)
-        subtask_id = extract_subtask_id(kwargs["user_prompt"])
-        return LLMResponse(
-            output_text=f"{subtask_id} finished",
-            usage=TokenUsage(input=100, output=50),
-            latency_ms=75,
-        )
-
-    runner = Mock()
-    runner.generate = AsyncMock(side_effect=generate)
-    orchestrator = Mock()
-    orchestrator.create_plan = AsyncMock(return_value=plan)
-    validator = Mock()
-    validator.validate = AsyncMock(return_value=ValidationResult(passed=True, reason="Looks good."))
-    composer = Mock()
-    composer.compose = AsyncMock(return_value="unused")
-    coordinator = coordinator_factory(
-        settings=mock_settings(),
-        runner=runner,
-        orchestrator=orchestrator,
-        validator=validator,
-        composer=composer,
-    )
-
-    run_task = asyncio.create_task(coordinator.run("run_cancel", RunRequest(task="Cancel this run.")))
-    await asyncio.sleep(0.01)
-    coordinator.event_hub.cancel("run_cancel")
-    await run_task
-
-    events = backlog_events(coordinator, "run_cancel")
-    assert [event.event.value for event in events][-1] == "run_failed"
-    assert events[-1].payload["error"] == "Run cancelled by user"
+    assert models(run) == [SONNET, SOL, "gpt-6.3-astra", "claude-opus-5-6"]
+    assert run.status == "failed" and run.error == "Subtask task failed: down 3"
+    assert run.subtask_results[0].status == PieceStatus.FAILED
 
 
-@pytest.mark.asyncio
-async def test_composer_validation_failure_retries_with_reason_and_succeeds(
-    coordinator_factory,
-    mock_settings,
-    mock_runner,
-    llm_response_factory,
-    subtask_factory,
-    plan_factory,
-):
-    plan = plan_factory()
-    orchestrator = Mock()
-    orchestrator.create_plan = AsyncMock(return_value=plan)
+async def test_cut_off_answer_is_split_written_in_order_and_joined(play, reply, cut, mock_runner):
+    events, run = await play(cut, reply(PLAN), reply("one"), reply("two"), reply("three"), task="Long task.")
 
-    async def validate(subtask, output_text, routing_hint, output_format):
-        if subtask.id == "composer":
-            if output_text == "first draft":
-                return ValidationResult(passed=False, reason="Needs tighter synthesis.")
-            return ValidationResult(passed=True, reason="Looks good.")
-        return ValidationResult(passed=True, reason="Looks good.")
-
-    validator = Mock()
-    validator.validate = AsyncMock(side_effect=validate)
-    composer = Mock()
-    composer.compose = AsyncMock(side_effect=["first draft", "second draft"])
-    mock_runner.queue_response(llm_response_factory("task 1"))
-    mock_runner.queue_response(llm_response_factory("task 2"))
-    mock_runner.queue_response(llm_response_factory("task 3"))
-    coordinator = coordinator_factory(
-        settings=mock_settings(),
-        runner=mock_runner,
-        orchestrator=orchestrator,
-        validator=validator,
-        composer=composer,
-    )
-
-    await coordinator.run("run_compose_retry", RunRequest(task="Compose carefully."))
-
-    events = backlog_events(coordinator, "run_compose_retry")
-    assert [event.event.value for event in events][-1] == "run_completed"
-    assert events[-1].payload["final_output"] == "second draft"
-    assert composer.compose.await_count == 2
-    assert composer.compose.await_args_list[1].kwargs["revision_feedback"] == "Needs tighter synthesis."
+    assert run.final_output == "one\n\ntwo\n\nthree"
+    assert [piece.status.value for piece in run.subtask_results] == ["split", "completed", "completed", "completed"]
+    assert models(run) == [SONNET] * 4
+    sent = calls(mock_runner)
+    assert sent[1]["system_prompt"] == planner.PLANNER_SYSTEM and sent[1]["model_id"] == SONNET
+    assert "one\n\ntwo" in sent[4]["user_prompt"] and "Write section 3 of 3 now: Part three" in sent[4]["user_prompt"]
+    assert all("Long task." in call["user_prompt"] and "half an ans" not in call["user_prompt"] for call in sent)
+    # Five equal calls, the cut-off reply and the plan included.
+    assert run.run_stats.actual_cost_usd == pytest.approx(5 * 0.00104)
+    assert run.run_stats.planning_cost_usd == pytest.approx(0.00104)
+    assert run.run_stats.tokens_used == 5 * 200
+    assert names(events).count("plan_ready") == names(events).count("task_split") == 1
 
 
-@pytest.mark.asyncio
-async def test_timeout_on_tier_one_triggers_provider_fallback(
-    coordinator_factory,
-    mock_settings,
-    subtask_factory,
-    plan_factory,
-):
-    plan = plan_factory(
-        [
-            subtask_factory(id="task_1", complexity=Complexity.LOW, routing_hint=RoutingHint.GENERAL_REASONING),
-            subtask_factory(id="task_2", complexity=Complexity.LOW, depends_on=["task_1"]),
-            subtask_factory(id="task_3", complexity=Complexity.LOW, depends_on=["task_2"]),
-        ]
-    )
-    call_counts: dict[tuple[str, str], int] = {}
+async def test_splitting_stays_with_the_provider_that_was_working(play, reply, mock_runner):
+    await play(RuntimeError("Claude is down"), reply("half", stop_reason="length"), reply(PLAN), *[reply("x")] * 3)
 
-    async def generate(**kwargs):
-        subtask_id = extract_subtask_id(kwargs["user_prompt"])
-        key = (subtask_id, kwargs["provider"].value)
-        call_counts[key] = call_counts.get(key, 0) + 1
-        if subtask_id == "task_1" and kwargs["provider"] == Provider.OPENAI and call_counts[key] == 1:
-            await asyncio.sleep(0.05)
-        return LLMResponse(
-            output_text=f"{subtask_id} by {kwargs['provider'].value}",
-            usage=TokenUsage(input=100, output=50),
-            latency_ms=75,
-        )
-
-    runner = Mock()
-    runner.generate = AsyncMock(side_effect=generate)
-    orchestrator = Mock()
-    orchestrator.create_plan = AsyncMock(return_value=plan)
-    validator = Mock()
-    validator.validate = AsyncMock(return_value=ValidationResult(passed=True, reason="Looks good."))
-    composer = Mock()
-    composer.compose = AsyncMock(return_value="Timeout recovered")
-    coordinator = coordinator_factory(
-        settings=mock_settings(tier1_timeout_seconds=0.01),
-        runner=runner,
-        orchestrator=orchestrator,
-        validator=validator,
-        composer=composer,
-    )
-
-    await coordinator.run("run_timeout", RunRequest(task="Handle timeout.", quality_floor=QualityFloor.LOW))
-
-    events = backlog_events(coordinator, "run_timeout")
-    fallback_events = [
-        event for event in events if event.event.value == "subtask_escalated" and event.payload.get("action") == "provider_fallback"
-    ]
-    assert fallback_events
-    assert [event.event.value for event in events][-1] == "run_completed"
+    assert [call["model_id"] for call in calls(mock_runner)] == [SONNET, SOL, SOL, SOL, SOL, SOL]
 
 
-@pytest.mark.asyncio
-async def test_empty_runner_output_retries_once_without_triggering_escalation(
-    coordinator_factory,
-    mock_settings,
-    llm_response_factory,
-    subtask_factory,
-    plan_factory,
-):
-    plan = plan_factory(
-        [
-            subtask_factory(id="task_1", complexity=Complexity.LOW, routing_hint=RoutingHint.GENERAL_REASONING),
-            subtask_factory(id="task_2", complexity=Complexity.LOW, depends_on=["task_1"]),
-            subtask_factory(id="task_3", complexity=Complexity.LOW, depends_on=["task_2"]),
-        ]
-    )
-    runner = LLMRunner(mock_settings())
-    runner._call_openai = AsyncMock(
-        side_effect=[
-            llm_response_factory("   "),
-            llm_response_factory("task_1 recovered"),
-            llm_response_factory("task_2 recovered"),
-            llm_response_factory("task_3 recovered"),
-        ]
-    )
-    runner._call_anthropic = AsyncMock()
-    orchestrator = Mock()
-    orchestrator.create_plan = AsyncMock(return_value=plan)
-    validator = Mock()
-    validator.validate = AsyncMock(return_value=ValidationResult(passed=True, reason="Looks good."))
-    composer = Mock()
-    composer.compose = AsyncMock(return_value="Recovered output")
-    coordinator = coordinator_factory(
-        settings=mock_settings(),
-        runner=runner,
-        orchestrator=orchestrator,
-        validator=validator,
-        composer=composer,
-    )
+async def test_bad_plan_is_retried_with_the_other_provider_and_both_are_counted(play, reply, cut, mock_runner):
+    _, run = await play(cut, reply('{"sections": ["only one"]}'), reply(PLAN), *[reply("x")] * 3)
 
-    await coordinator.run("run_empty_retry", RunRequest(task="Recover from transient empty output."))
-
-    events = backlog_events(coordinator, "run_empty_retry")
-    escalation_events = [event for event in events if event.event.value == "subtask_escalated"]
-
-    assert [event.event.value for event in events][-1] == "run_completed"
-    assert not escalation_events
-    assert runner._call_openai.await_count == 4
-    composed_results = composer.compose.await_args.args[1]
-    assert composed_results[0].final_output == "task_1 recovered"
+    assert [call["model_id"] for call in calls(mock_runner)][1:3] == [SONNET, SOL]
+    assert run.status == "completed"
+    assert run.run_stats.planning_cost_usd == pytest.approx(2 * 0.00104)
 
 
-@pytest.mark.asyncio
-async def test_tier_three_subtasks_use_configured_max_output_tokens(
-    coordinator_factory,
-    mock_settings,
-    subtask_factory,
-    plan_factory,
-):
-    plan = plan_factory(
-        [
-            subtask_factory(id="task_1", complexity=Complexity.HIGH, routing_hint=RoutingHint.GENERAL_REASONING),
-            subtask_factory(id="task_2", complexity=Complexity.LOW, depends_on=["task_1"]),
-            subtask_factory(id="task_3", complexity=Complexity.LOW, depends_on=["task_2"]),
-        ]
-    )
-    captured_tokens: list[int] = []
+async def test_failed_split_fails_the_run_but_keeps_its_cost(play, reply, cut):
+    _, run = await play(cut, reply("no plan"), RuntimeError("down"))
 
-    async def generate(**kwargs):
-        captured_tokens.append(kwargs["max_output_tokens"])
-        subtask_id = extract_subtask_id(kwargs["user_prompt"])
-        return LLMResponse(
-            output_text=f"{subtask_id} done",
-            usage=TokenUsage(input=100, output=50),
-            latency_ms=75,
-        )
+    assert run.status == "failed" and run.error.startswith("Subtask task failed:") and "down" in run.error  # the last reason
+    assert run.subtask_results[0].status == PieceStatus.FAILED
+    assert run.run_stats.actual_cost_usd == pytest.approx(2 * 0.00104)
 
-    runner = Mock()
-    runner.generate = AsyncMock(side_effect=generate)
-    orchestrator = Mock()
-    orchestrator.create_plan = AsyncMock(return_value=plan)
-    validator = Mock()
-    validator.validate = AsyncMock(return_value=ValidationResult(passed=True, reason="Looks good."))
-    composer = Mock()
-    composer.compose = AsyncMock(return_value="Tiered output")
-    coordinator = coordinator_factory(
-        settings=mock_settings(
-            tier1_max_output_tokens=1500,
-            tier2_max_output_tokens=2000,
-            tier3_max_output_tokens=4000,
-        ),
-        runner=runner,
-        orchestrator=orchestrator,
-        validator=validator,
-        composer=composer,
-    )
 
-    await coordinator.run("run_tier_tokens", RunRequest(task="Produce long technical outputs.", quality_floor=QualityFloor.LOW))
+async def test_section_is_never_split_again(play, reply, cut):
+    _, run = await play(cut, reply(PLAN), cut, reply("one"), reply("two"), reply("three"))
 
-    assert captured_tokens[0] == 4000
-    assert captured_tokens[1] == 1500
-    assert captured_tokens[2] == 1500
+    assert run.status == "completed" and run.final_output == "one\n\ntwo\n\nthree"
+    assert models(run) == [SONNET, SONNET, SOL, SONNET, SONNET]
+
+
+async def test_budget_cap_sends_the_remaining_sections_to_tier_one(play, reply, cut):
+    # The first reply and the plan cost $0.00208 together, so the cap is passed by the first section.
+    events, run = await play(cut, reply(PLAN), *[reply("x")] * 3, budget_cap_usd=0.003)
+
+    assert models(run) == [SONNET, SONNET, "claude-haiku-5-5", "claude-haiku-5-5"]
+    assert [piece.status.value for piece in run.subtask_results] == [
+        "split", "completed", "completed_degraded", "completed_degraded"]
+    assert run.status == "completed" and run.budget_locked
+
+
+async def test_budget_locked_section_does_not_climb(play, reply, cut):
+    _, run = await play(cut, reply(PLAN), RuntimeError("a"), RuntimeError("b"), budget_cap_usd=0.001)
+
+    assert models(run) == [SONNET, "claude-haiku-5-5", "gpt-6-luna"]
+    assert run.status == "failed"
+
+
+@pytest.mark.parametrize("stop_during", [1, 2, 3])
+async def test_stopping_a_run_sends_no_more_calls(play, reply, cut, mock_runner, stop_during):
+    """Stopped during the only answer, the plan, or the first section."""
+    script = [cut if stop_during > 1 else reply("done"), reply(PLAN), reply("one")][:stop_during]
+    hub = {}
+
+    def stopping(response):
+        def call(**kwargs):
+            hub["hub"].cancel("run_1")
+            return response
+        return call
+
+    script[-1] = stopping(script[-1])
+    events, run = await play(*script, before=lambda coordinator: hub.update(hub=coordinator.event_hub))
+
+    assert mock_runner.generate.await_count == stop_during
+    assert names(events)[-1] == "run_failed" and run.error == "Run cancelled by user"
+    assert run.run_stats.actual_cost_usd == pytest.approx(stop_during * 0.00104)
+
+
+async def test_quality_sets_the_first_model(play, reply, mock_runner):
+    await play(reply("x"), quality_floor=QualityFloor.HIGH)
+    assert calls(mock_runner)[0]["model_id"] == "claude-opus-5-6"
+
+
+@pytest.mark.parametrize("final", [s for s in PieceStatus if s != PieceStatus.PENDING])
+def test_a_settled_piece_never_changes(subtask_result_factory, final):
+    piece = subtask_result_factory()
+    piece.settle(final)
+    for status in PieceStatus:
+        with pytest.raises(ValueError):
+            piece.settle(status)
+    assert piece.status == final and set(PIECE_EDGES) == set(PieceStatus)
+
+
+@pytest.mark.parametrize("text", ['{"sections": []}', '{"sections": ["a"]}', '{"sections": ["a", " "]}', '{"sections": "ab"}',
+                                  '["a", "b"]', '{"sections": ["a","b","c","d","e","f","g"]}', "none"])
+def test_unusable_plans_are_refused(text):
+    with pytest.raises(ValueError):
+        planner.parse_sections(text)
+
+
+def test_fenced_plan_is_read():
+    assert planner.parse_sections('```json\n{"sections": ["a", " b "]}\n```') == ["a", "b"]

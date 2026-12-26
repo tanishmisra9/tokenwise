@@ -68,11 +68,13 @@ def llm_response_factory():
         input_tokens: int = 120,
         output_tokens: int = 80,
         latency_ms: int = 125,
+        stop_reason: str | None = None,
     ) -> LLMResponse:
         return LLMResponse(
             output_text=output_text,
             usage=TokenUsage(input=input_tokens, output=output_tokens),
             latency_ms=latency_ms,
+            stop_reason=stop_reason,
         )
 
     return _make
@@ -153,12 +155,12 @@ def route_factory():
     ) -> RouteDecision:
         alias = model_alias or f"tier{tier}_{provider.value}"
         resolved_model_id = model_id or {
-            (1, Provider.OPENAI): "gpt-4o-mini",
-            (2, Provider.OPENAI): "gpt-4o",
-            (3, Provider.OPENAI): "o1",
-            (1, Provider.ANTHROPIC): "claude-3-5-haiku-20241022",
-            (2, Provider.ANTHROPIC): "claude-sonnet-4-20250514",
-            (3, Provider.ANTHROPIC): "claude-opus-4-1-20250805",
+            (1, Provider.OPENAI): "gpt-6-luna",
+            (2, Provider.OPENAI): "gpt-6.2-sol",
+            (3, Provider.OPENAI): "gpt-6.3-astra",
+            (1, Provider.ANTHROPIC): "claude-haiku-5-5",
+            (2, Provider.ANTHROPIC): "claude-sonnet-5-6",
+            (3, Provider.ANTHROPIC): "claude-opus-5-6",
         }[(tier, provider)]
         return RouteDecision(
             tier=tier,
@@ -180,10 +182,9 @@ def attempt_factory():
         tier: int = 1,
         provider: Provider = Provider.OPENAI,
         model_alias: str = "tier1_openai",
-        model_id: str = "gpt-4o-mini",
+        model_id: str = "gpt-6-luna",
         usage: TokenUsage | None = None,
         cost_usd: float = 0.0,
-        baseline_cost_usd: float = 0.0,
         latency_ms: int = 0,
         output_text: str = "mock output",
         error: str | None = None,
@@ -198,7 +199,6 @@ def attempt_factory():
         attempt.completed_at = utcnow_iso()
         attempt.usage = usage or TokenUsage(input=0, output=0)
         attempt.cost_usd = cost_usd
-        attempt.baseline_cost_usd = baseline_cost_usd
         attempt.latency_ms = latency_ms
         attempt.output_text = output_text
         attempt.error = error
@@ -251,7 +251,7 @@ def run_result_factory(plan_factory):
         derived_subtasks = [result.subtask for result in (subtask_results or [])]
         resolved_plan = plan
         if resolved_plan is None:
-            if 3 <= len(derived_subtasks) <= 7:
+            if 1 <= len(derived_subtasks) <= 7:
                 resolved_plan = plan_factory(derived_subtasks)
             elif not derived_subtasks:
                 resolved_plan = plan_factory()
@@ -286,24 +286,14 @@ def coordinator_factory(mock_settings, history_store_factory):
         *,
         settings: Settings | None = None,
         runner=None,
-        orchestrator=None,
-        validator=None,
-        composer=None,
         event_hub=None,
-        router=None,
-        escalation_manager=None,
         history_store=None,
     ) -> TokenwiseCoordinator:
         resolved_settings = settings or mock_settings()
         return TokenwiseCoordinator(
             settings=resolved_settings,
             runner=runner,
-            orchestrator=orchestrator,
-            validator=validator,
-            composer=composer,
             event_hub=event_hub,
-            router=router,
-            escalation_manager=escalation_manager,
             history_store=history_store or history_store_factory(resolved_settings),
         )
 

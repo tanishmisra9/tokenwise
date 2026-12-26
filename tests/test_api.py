@@ -1,100 +1,39 @@
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, Mock
-
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from tokenwise.backend.main import create_app
-from tokenwise.backend.models.schemas import (
-    Complexity,
-    ExecutionPlan,
-    LLMResponse,
-    OutputFormat,
-    Provider,
-    RoutingHint,
-    SubTask,
-    TokenUsage,
-    ValidationResult,
-)
+from tokenwise.backend.models.schemas import LLMResponse, TokenUsage
 from tokenwise.backend.runtime import TokenwiseCoordinator
 
 
-class SmokeOrchestrator:
-    async def create_plan(self, task: str) -> ExecutionPlan:
-        return ExecutionPlan(
-            subtasks=[
-                SubTask(
-                    id="task_1",
-                    description="Create an outline",
-                    complexity=Complexity.MEDIUM,
-                    depends_on=[],
-                    output_format=OutputFormat.LIST,
-                    routing_hint=RoutingHint.GENERAL_REASONING,
-                ),
-                SubTask(
-                    id="task_2",
-                    description="Draft the main section",
-                    complexity=Complexity.MEDIUM,
-                    depends_on=["task_1"],
-                    output_format=OutputFormat.PARAGRAPH,
-                    routing_hint=RoutingHint.INSTRUCTION_FOLLOWING,
-                ),
-                SubTask(
-                    id="task_3",
-                    description="Polish the final response",
-                    complexity=Complexity.LOW,
-                    depends_on=["task_2"],
-                    output_format=OutputFormat.MARKDOWN,
-                    routing_hint=RoutingHint.GENERAL_REASONING,
-                ),
-            ]
-        )
-
-
 class SmokeRunner:
-    def __init__(self) -> None:
-        self.call_count = 0
+    """Answers in one call, or is cut off first so that the task is split into two sections."""
+
+    def __init__(self, *, split: bool = False) -> None:
+        self.replies = ["half an ans", '{"sections": ["First half", "Second half"]}'] if split else []
 
     async def generate(self, **kwargs) -> LLMResponse:
-        self.call_count += 1
+        text = self.replies.pop(0) if self.replies else "written"
         return LLMResponse(
-            output_text=f"response {self.call_count}",
+            output_text=text,
             usage=TokenUsage(input=2_000, output=500),
             latency_ms=200,
+            stop_reason="max_tokens" if text == "half an ans" else "end_turn",
         )
-
-
-class SmokeValidator:
-    def __init__(self, *, fail_first_task_once: bool = False) -> None:
-        self.fail_first_task_once = fail_first_task_once
-        self.calls: dict[str, int] = {}
-
-    async def validate(self, subtask, output_text, routing_hint, output_format) -> ValidationResult:
-        self.calls[subtask.id] = self.calls.get(subtask.id, 0) + 1
-        if self.fail_first_task_once and subtask.id == "task_1" and self.calls[subtask.id] == 1:
-            return ValidationResult(passed=False, reason="Outline needs one more pass.")
-        return ValidationResult(passed=True, reason="Looks good.")
-
-
-class SmokeComposer:
-    async def compose(self, task, subtask_results, revision_feedback=None) -> str:
-        return "\n".join(result.final_output or "" for result in subtask_results)
 
 
 def make_test_client(
     mock_settings,
     *,
-    validator=None,
+    split=False,
 ):
     settings = mock_settings()
     coordinator = TokenwiseCoordinator(
         settings=settings,
-        runner=SmokeRunner(),
-        orchestrator=SmokeOrchestrator(),
-        validator=validator or SmokeValidator(),
-        composer=SmokeComposer(),
+        runner=SmokeRunner(split=split),
     )
     app = create_app(settings=settings, coordinator=coordinator, validate_provider_keys=False)
     return TestClient(app)
@@ -133,10 +72,7 @@ def test_history_is_empty_initially(mock_settings):
         "total_runs": 0,
         "total_tokens": 0,
         "total_spent_usd": 0.0,
-        "total_saved_usd": 0.0,
-        "avg_savings_pct": 0.0,
         "runs": [],
-        "routing_hint_breakdown": {},
     }
 
 
@@ -159,33 +95,14 @@ def test_successful_run_streams_and_persists_history(mock_settings):
     assert history["runs"][0]["status"] == "completed"
 
 
-def test_retry_and_budget_lock_events_are_streamed(mock_settings):
-    with make_test_client(mock_settings, validator=SmokeValidator(fail_first_task_once=True)) as client:
-        events = collect_run_events(
-            client,
-            {
-                "task": "Generate a layered answer with retries.",
-                "budget_cap_usd": 0.001,
-                "quality_floor": "medium",
-            },
-        )
+def test_split_and_budget_lock_events_are_streamed(mock_settings):
+    with make_test_client(mock_settings, split=True) as client:
+        events = collect_run_events(client, {"task": "Write a very long answer.", "budget_cap_usd": 0.001})
 
-    actions = [
-        event["payload"].get("action")
-        for event in events
-        if event["event"] == "subtask_escalated"
-    ]
-    assert "retry_same_model" in actions
-    assert "budget_lock" in actions
-    assert events[-1]["event"] == "run_completed"
-
-
-def test_get_history_includes_routing_hint_breakdown_key(mock_settings):
-    with make_test_client(mock_settings) as client:
-        response = client.get("/history")
-
-    assert response.status_code == 200
-    assert "routing_hint_breakdown" in response.json()
+    names = [event["event"] for event in events]
+    assert names.count("plan_ready") == names.count("task_split") == 1
+    assert [e["payload"]["action"] for e in events if e["event"] == "subtask_escalated"] == ["budget_lock"] * 2
+    assert events[-1]["payload"]["final_output"] == "written\n\nwritten"
 
 
 def test_post_run_with_task_exceeding_two_thousand_chars_returns_422(mock_settings):
@@ -210,3 +127,45 @@ def test_delete_unknown_run_returns_404(mock_settings):
 
     assert response.status_code == 404
 
+
+
+def test_saved_run_can_be_read_back_in_full(mock_settings):
+    with make_test_client(mock_settings, split=True) as client:
+        events = collect_run_events(client, {"task": "Read me back later.", "quality_floor": "low"})
+        saved = client.get(f"/history/{events[0]['run_id']}").json()
+
+    assert saved["task"] == "Read me back later."
+    assert saved["status"] == "completed"
+    assert saved["final_output"] == events[-1]["payload"]["final_output"]
+    assert [piece["status"] for piece in saved["subtask_results"]] == ["split", "completed", "completed"]
+    assert "max_tokens" in saved["subtask_results"][0]["attempts"][0]["error"]
+    assert saved["subtask_results"][2]["subtask"]["depends_on"] == ["section_1"]
+    assert saved["run_stats"]["planning_cost_usd"] > 0
+
+
+def test_saved_run_with_unknown_id_returns_404(mock_settings):
+    with make_test_client(mock_settings) as client:
+        assert client.get("/history/run_missing").status_code == 404
+
+
+def test_history_limit_returns_more_than_the_default(mock_settings, run_result_factory):
+    with make_test_client(mock_settings) as client:
+        store = client.app.state.coordinator.history_store
+        for number in range(10):
+            store.write_run(run_result_factory(run_id=f"run_{number}", subtask_results=[]))
+        assert len(client.get("/history").json()["runs"]) == 8
+        assert len(client.get("/history?limit=500").json()["runs"]) == 10
+        assert client.get("/history?limit=0").status_code == 422
+
+
+@pytest.mark.parametrize("path", ["/", "/ledger", "/runs/run_123", "/nowhere"])
+def test_page_addresses_serve_the_app(mock_settings, path):
+    with make_test_client(mock_settings) as client:
+        response = client.get(path)
+    assert response.status_code == 200
+    assert '<div id="root">' in response.text
+
+
+def test_missing_asset_is_still_a_404(mock_settings):
+    with make_test_client(mock_settings) as client:
+        assert client.get("/assets/missing.js").status_code == 404
