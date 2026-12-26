@@ -38,4 +38,6 @@
 - **Tasks and graders:** each task in `evals/tasks.json` has a reference answer that must pass, and tests feed in deliberate mistakes that must fail.
 - **Results are tied to a hash of the backend code.** After an app change, use a new `--out` name.
 - **Result that led to 3.1.0 (2026-12-26, 24 tasks run twice, `o1` already dead):** passes 37/48 for the old splitting design, 45/48 for one Opus 5.6 call, 47/48 for one Sonnet 5.6 call. Cost per run $0.047, $0.011 and $0.006. Two identical passes of the old design differed by 12 points, so ignore gaps under about 14.
+- **3.1.0 result (2026-12-26, same tasks, run twice):** passes 46/48 for Tokenwise, 47/48 for one Sonnet 5.6 call, 45/48 for one Haiku 5.5 call. Cost per run $0.0063, $0.0063 and $0.0006. The three pass rates are within noise, so Haiku as the default is worth a larger test. No call failed, so switching models is proven only with fake replies.
+- **Long tasks (once each):** both split, passed, and joined cleanly at 17,500 to 18,600 words. About $0.73 and 6 minutes each; the cut-off first reply is $0.16 of that.
 - **Hidden code tests run in a copy of the answer's namespace.** Sharing it let the tests' own imports overwrite names the answer used, which failed correct code.

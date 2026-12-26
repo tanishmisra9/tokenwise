@@ -45,7 +45,7 @@ One call when one is enough, others only when they are needed, and every move on
 ## Evidence on Hand
 
 - `tokenwise.db`: 23 real runs from April 2026 on older models. Their task text and outputs are private and must not be used as sample content.
-- `evals/`: 24 tasks run twice (December 2026). The old splitting design passed 37 of 48 at $0.047 a run; one Sonnet 5.6 call passed 47 of 48 at $0.006. This is a small in-house test, not a benchmark.
+- `evals/`: 24 tasks run twice (December 2026). The old splitting design passed 37 of 48 at $0.047 a run; one Sonnet 5.6 call passed 47 of 48 at $0.006. Version 3.1.0 passed 46 of 48 at $0.006. This is a small in-house test, not a benchmark.
 - There are no customers or testimonials, and none may be implied.
 
 ## Product Principles

@@ -63,9 +63,9 @@ EXTRA_PRICES = {"claude-fable-5-2": (8.00, 40.00), "gpt-5.6-sol": (5.00, 30.00)}
 CACHED_INPUT_PRICES = {"gpt-6-luna": 0.01, "gpt-6.2-sol": 0.10, "gpt-6.3-astra": 0.40, "gpt-5.6-sol": 0.50}
 MIN_LABELS, MIN_AGREEMENT = 20, 0.75
 
-# From the first full comparison on 2026-12-26 (the judge costs are guesses); replaced by the measured mean as soon as saved runs exist.
+# Measured on 2026-12-26 (the judge costs are guesses); replaced by the measured mean as soon as saved runs exist.
 GUESSED_COST = {"tokenwise": 0.006, "direct_strong": 0.011, "direct_mid": 0.006, "direct_small": 0.001}
-GUESSED_LONG_COST = 0.43  # a cut-off reply, a plan and about 25,000 tokens of sections
+GUESSED_LONG_COST = 0.73  # measured on 2026-12-26; each section also pays to read the ones before it
 GUESSED_JUDGE_COST = {"claude-fable-5-2": 0.064, "gpt-5.6-sol": 0.045}
 
 ROLE_PREFIXES = {

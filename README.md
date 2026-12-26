@@ -26,7 +26,7 @@ Nothing checks whether a complete answer is right.
 
 ### Why one call
 
-Until version 3.1 Tokenwise split every task into 3 to 7 subtasks, checked each one and combined them. In our eval of 24 tasks, each run twice, that passed 37 of 48 checks at $0.047 a run. One Claude Sonnet 5.6 call passed 47 of 48 at $0.006. The eval is in [evals/](evals/); it is small and home-made, so treat it as a guide for this project only.
+Until version 3.1 Tokenwise split every task into 3 to 7 subtasks, checked each one and combined them. In our eval of 24 tasks, each run twice, that passed 37 of 48 checks at $0.047 a run. One Claude Sonnet 5.6 call passed 47 of 48 at $0.006. Version 3.1 passes 46 of 48 at $0.006, which matches a direct call within the test's margin of error. Two tasks too long for one reply were also split and joined correctly, at about $0.73 each. The eval is in [evals/](evals/); it is small and home-made, so treat it as a guide for this project only.
 
 ## Current frontend
 

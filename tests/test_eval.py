@@ -369,4 +369,4 @@ async def test_long_tasks_are_not_estimated_like_ordinary_ones(provider, tmp_pat
     ev.append_jsonl(tmp_path / "runs.jsonl", full_row("tokenwise", "simple-tip", 1, "x", cost=0.001) | {"app_version": ev.app_fingerprint()})
     args = ev.argparse.Namespace(tasks="long", versions="tokenwise", reps=1, limit=5, confirm_spend=False, parallel=1)
     await ev.command_run(args, ev.Settings(), ev.Meter({}, 5), tmp_path)
-    assert "about $0.86" in capsys.readouterr().out and provider.sent == []
+    assert "about $1.46" in capsys.readouterr().out and provider.sent == []
