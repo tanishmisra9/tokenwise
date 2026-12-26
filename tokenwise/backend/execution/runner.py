@@ -8,6 +8,14 @@ from tokenwise.backend.config import Settings
 from tokenwise.backend.models.schemas import LLMResponse, Provider, TokenUsage
 
 
+# Claude's thinking counts toward max_tokens, so short replies need room on top of their own length.
+CLAUDE_THINKING_ROOM = 4_000
+
+
+def reply_limit(provider: Provider, reply_tokens: int) -> int:
+    return reply_tokens + CLAUDE_THINKING_ROOM if provider == Provider.ANTHROPIC else reply_tokens
+
+
 class LLMRunner:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
@@ -39,11 +47,10 @@ class LLMRunner:
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
                 max_output_tokens=max_output_tokens,
-                temperature=temperature,
             )
 
         response = await invoke_once()
-        if response.output_text.strip():
+        if response.output_text.strip() or response.cut_short:
             return response
 
         retry_response = await invoke_once()
@@ -115,7 +122,6 @@ class LLMRunner:
         system_prompt: str,
         user_prompt: str,
         max_output_tokens: int,
-        temperature: float,
     ) -> LLMResponse:
         if not self.settings.anthropic_api_key:
             raise RuntimeError("ANTHROPIC_API_KEY is required.")
@@ -134,7 +140,6 @@ class LLMRunner:
                     "system": system_prompt,
                     "messages": [{"role": "user", "content": user_prompt}],
                     "max_tokens": max_output_tokens,
-                    "temperature": temperature,
                 },
             )
         latency_ms = int((time.perf_counter() - start) * 1000)
@@ -149,4 +154,5 @@ class LLMRunner:
                 output=int(usage.get("output_tokens", 0)),
             ),
             latency_ms=latency_ms,
+            stop_reason=body.get("stop_reason"),
         )

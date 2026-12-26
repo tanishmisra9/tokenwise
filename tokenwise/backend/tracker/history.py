@@ -5,7 +5,17 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from threading import Lock
 
-from tokenwise.backend.models.schemas import HistoryResponse, HistoryRunSummary, HistoryStats, RunResult
+from tokenwise.backend.models.schemas import (
+    ExecutionPlan,
+    HistoryResponse,
+    HistoryRunSummary,
+    HistoryStats,
+    RouteDecision,
+    RunResult,
+    RunStats,
+    SubTaskAttempt,
+    SubTaskResult,
+)
 from tokenwise.backend.utils import safe_preview
 
 
@@ -110,9 +120,9 @@ class HistoryStore:
                 )
             connection.commit()
 
-    def get_history_response(self) -> HistoryResponse:
+    def get_history_response(self, limit: int | None = None) -> HistoryResponse:
         stats = self.get_history_stats()
-        runs = self.list_recent_runs()
+        runs = self.list_recent_runs(limit)
         return HistoryResponse(
             total_runs=stats.total_runs,
             total_tokens=stats.total_tokens,
@@ -151,16 +161,16 @@ class HistoryStore:
             avg_savings_pct=avg_savings,
         )
 
-    def list_recent_runs(self) -> list[HistoryRunSummary]:
+    def list_recent_runs(self, limit: int | None = None) -> list[HistoryRunSummary]:
         with self._lock, self._connect() as connection:
             rows = connection.execute(
                 """
-                SELECT run_id, task, status, started_at, run_stats_json
+                SELECT run_id, task, status, started_at, completed_at, error, run_stats_json
                 FROM runs
                 ORDER BY started_at DESC
                 LIMIT ?
                 """,
-                (self.recent_runs_limit,),
+                (limit or self.recent_runs_limit,),
             ).fetchall()
 
         summaries: list[HistoryRunSummary] = []
@@ -172,6 +182,8 @@ class HistoryStore:
                     task_preview=safe_preview(row["task"]),
                     status=row["status"],
                     created_at=row["started_at"],
+                    completed_at=row["completed_at"],
+                    error=row["error"],
                     actual_cost_usd=float(stats.get("actual_cost_usd", 0.0)),
                     saved_usd=float(stats.get("saved_usd", 0.0)),
                     savings_pct=float(stats.get("savings_pct", 0.0)),
@@ -180,6 +192,40 @@ class HistoryStore:
                 )
             )
         return summaries
+
+    def get_run(self, run_id: str) -> RunResult | None:
+        with self._lock, self._connect() as connection:
+            run = connection.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+            rows = connection.execute("SELECT * FROM subtasks WHERE run_id = ? ORDER BY id", (run_id,)).fetchall()
+        if run is None:
+            return None
+
+        plan = ExecutionPlan.model_validate_json(run["plan_json"]) if run["plan_json"] else None
+        subtasks = {subtask.id: subtask for subtask in plan.subtasks} if plan else {}
+        return RunResult(
+            run_id=run["run_id"],
+            task=run["task"],
+            started_at=run["started_at"],
+            completed_at=run["completed_at"],
+            status=run["status"],
+            budget_cap_usd=run["budget_cap_usd"],
+            budget_locked=bool(run["budget_locked"]),
+            plan=plan,
+            subtask_results=[
+                SubTaskResult(
+                    subtask=subtasks[row["subtask_id"]],
+                    route=RouteDecision.model_validate_json(row["route_json"]),
+                    attempts=[SubTaskAttempt.model_validate(item) for item in json.loads(row["attempts_json"])],
+                    final_output=row["final_output"],
+                    status=row["status"],
+                    escalations=row["escalations"],
+                )
+                for row in rows
+            ],
+            final_output=run["final_output"],
+            run_stats=RunStats.model_validate_json(run["run_stats_json"]),
+            error=run["error"],
+        )
 
     def get_started_today_spend_utc(self) -> float:
         now = datetime.now(timezone.utc)

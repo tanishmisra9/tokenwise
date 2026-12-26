@@ -173,6 +173,12 @@ class LLMResponse(BaseModel):
     output_text: str
     usage: TokenUsage
     latency_ms: int
+    stop_reason: str | None = None
+
+    @property
+    def cut_short(self) -> bool:
+        """The reply is not a finished answer, whatever text it holds."""
+        return self.stop_reason in ("max_tokens", "refusal")
 
 
 class SubTaskAttempt(BaseModel):
@@ -216,6 +222,8 @@ class HistoryRunSummary(BaseModel):
     task_preview: str
     status: str
     created_at: str
+    completed_at: str | None = None
+    error: str | None = None
     actual_cost_usd: float
     saved_usd: float
     savings_pct: float

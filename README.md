@@ -9,7 +9,7 @@ Tokenwise is a full-stack orchestration app that turns one complex prompt into a
 The current product includes:
 
 - A FastAPI backend with live WebSocket streaming
-- A React + Vite frontend with a single-column execution dashboard
+- A React + Vite frontend that draws each run as a route map
 - OpenAI + Anthropic model routing
 - SQLite-backed run history and savings analytics
 - Rate limiting, run cancellation, and daily spend guards
@@ -29,16 +29,16 @@ At a high level, a run goes through these stages:
 
 ## Current frontend
 
-The frontend is a React 19 + Vite app with a dark, single-column dashboard. It includes:
+The frontend is a React 19, TypeScript and Tailwind 4 app built with Vite. A run is drawn as a route map: each piece is a line that climbs a tier only when a model falls short.
 
-- A sticky hero bar with connection status and total savings
-- A centered task composer with quality floor segmented control
-- A live execution timeline with per-subtask status, tier, and escalation context
-- A full-width composed response renderer with markdown + code block support
-- A compact run economics strip
-- Historical totals and routing-hint savings breakdown
+- **How it works (`/`)**: a playable sample with made-up figures, then the task box
+- **Run (`/runs/:id`)**: the live or saved map, the reason for each move, the answer, and the same facts as a plain list
+- **Ledger (`/ledger`)**: every past run and what its worker calls cost
+- **Changelog (`/changelog`)**: what changed in each version
 
-The frontend uses `VITE_API_BASE_URL` when provided and otherwise defaults to `http://localhost:8000`.
+It has light and dark colours, works by keyboard, and turns the map top to bottom on phones. The look is described in [DESIGN.md](DESIGN.md).
+
+Costs shown are for worker calls only. Planning, checking and combining also cost money but are not recorded.
 
 ## Repository structure
 
@@ -46,6 +46,7 @@ The frontend uses `VITE_API_BASE_URL` when provided and otherwise defaults to `h
 tokenwise/
 ├── frontend/                     # React + Vite UI
 ├── tests/                        # Pytest suite
+├── evals/                        # Quality eval (makes paid calls when confirmed)
 ├── tokenwise/backend/agents/     # Orchestrator, validator, composer
 ├── tokenwise/backend/execution/  # OpenAI / Anthropic runner adapters
 ├── tokenwise/backend/router/     # Tier routing and escalation logic
@@ -57,8 +58,8 @@ tokenwise/
 
 ## Requirements
 
-- Python 3.11+
-- Node.js 18+
+- Python 3.12
+- Node.js 22.12+
 - `uv`
 - Valid `OPENAI_API_KEY`
 - Valid `ANTHROPIC_API_KEY`
@@ -81,7 +82,7 @@ ANTHROPIC_API_KEY=...
 3. Install backend dependencies:
 
 ```bash
-uv sync
+uv sync --python 3.12
 ```
 
 4. Install frontend dependencies:
@@ -110,13 +111,15 @@ npm run dev
 Default local addresses:
 
 - Backend: `http://127.0.0.1:8000`
-- Frontend: `http://127.0.0.1:5173`
+- Frontend: `http://localhost:5173` (passes API calls on to port 8000)
+
+To use one server instead, run `npm run build` in `frontend` before starting the backend, then open `http://127.0.0.1:8000`.
 
 By default, run history is stored in `tokenwise.db` at the repo root.
 
 ## Environment variables
 
-The most important settings are documented in [.env.example](/Users/tanishmisra/Code/Tokenwise/.env.example).
+The most important settings are documented in [.env.example](.env.example).
 
 ### Core app settings
 
@@ -136,8 +139,8 @@ The most important settings are documented in [.env.example](/Users/tanishmisra/
 ### Max output token settings
 
 - `TOKENWISE_TIER1_MAX_OUTPUT_TOKENS` default `1500`
-- `TOKENWISE_TIER2_MAX_OUTPUT_TOKENS` default `2000`
-- `TOKENWISE_TIER3_MAX_OUTPUT_TOKENS` default `4000`
+- `TOKENWISE_TIER2_MAX_OUTPUT_TOKENS` default `3000`
+- `TOKENWISE_TIER3_MAX_OUTPUT_TOKENS` default `6000`
 
 ### Model configuration
 
@@ -145,9 +148,9 @@ The most important settings are documented in [.env.example](/Users/tanishmisra/
 - `TOKENWISE_OPENAI_TIER1_MODEL_ID` default `gpt-4o-mini`
 - `TOKENWISE_OPENAI_TIER2_MODEL_ID` default `gpt-4o`
 - `TOKENWISE_OPENAI_TIER3_MODEL_ID` default `o1`
-- `TOKENWISE_ANTHROPIC_TIER1_MODEL_ID` default `claude-3-5-haiku-20241022`
-- `TOKENWISE_ANTHROPIC_TIER2_MODEL_ID` default `claude-sonnet-4-20250514`
-- `TOKENWISE_ANTHROPIC_TIER3_MODEL_ID` default `claude-opus-4-1-20250805`
+- `TOKENWISE_ANTHROPIC_TIER1_MODEL_ID` default `claude-haiku-5-5`
+- `TOKENWISE_ANTHROPIC_TIER2_MODEL_ID` default `claude-sonnet-5-6`
+- `TOKENWISE_ANTHROPIC_TIER3_MODEL_ID` default `claude-opus-5-6`
 
 ## Routing model
 
@@ -215,7 +218,7 @@ Example response:
 
 ### `GET /history`
 
-Returns cumulative totals, recent runs, and routing-hint savings breakdown:
+Returns cumulative totals, recent runs, and routing-hint savings breakdown. `?limit=` sets how many runs to list, from 1 to 500:
 
 ```json
 {
@@ -233,6 +236,10 @@ Returns cumulative totals, recent runs, and routing-hint savings breakdown:
   }
 }
 ```
+
+### `GET /history/{run_id}`
+
+Returns one saved run with its plan, every attempt and the answer. Returns `404` if the run ID is unknown.
 
 ### `DELETE /runs/{run_id}`
 
@@ -309,6 +316,7 @@ The FastAPI app currently enforces:
 
 - `POST /run`: `10/minute` per IP
 - `GET /history`: `30/minute` per IP
+- `GET /history/{run_id}`: `60/minute` per IP
 - `DELETE /runs/{run_id}`: `20/minute` per IP
 
 It also blocks new runs when:
@@ -325,18 +333,22 @@ Run the backend test suite:
 uv run pytest --tb=short
 ```
 
-Run the frontend production build:
+Some API tests open the built site, so build the frontend first. Run its tests and build with:
 
 ```bash
 cd frontend
+npm test
 npm run build
 ```
 
 The test suite uses mocked LLM calls. It does not make real OpenAI or Anthropic API requests.
 
+## Versioning
+
+The version lives in `frontend/package.json`, `pyproject.toml` matches it, and `frontend/src/changelog.json` records it. The site footer shows it. Any change to shipped code needs a new version and a changelog entry: major for a redesign, minor for a new feature, patch for a fix. CI runs `npm run check:version` and fails if they disagree.
+
 ## Notes
 
-- The frontend uses `lucide-react` for a few small UI controls like copy actions.
 - The backend requires both provider keys by default at app startup unless you construct `create_app(..., validate_provider_keys=False)` for tests.
 - History statistics include completed and failed runs.
 - Savings are tracked against a Tier 3 baseline.

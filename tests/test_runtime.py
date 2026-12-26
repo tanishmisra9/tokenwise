@@ -501,3 +501,140 @@ async def test_tier_three_subtasks_use_configured_max_output_tokens(
     assert captured_tokens[0] == 4000
     assert captured_tokens[1] == 1500
     assert captured_tokens[2] == 1500
+
+
+@pytest.fixture
+def run_first_subtask(
+    coordinator_factory,
+    mock_settings,
+    mock_runner,
+    llm_response_factory,
+    subtask_factory,
+    plan_factory,
+):
+    """Run a plan whose task_1 is a Tier 1 Claude subtask. Returns its result and the prompts sent."""
+
+    async def _run(replies: list[LLMResponse], validate: AsyncMock):
+        plan = plan_factory(
+            [
+                subtask_factory(id="task_1", routing_hint=RoutingHint.INSTRUCTION_FOLLOWING),
+                subtask_factory(id="task_2", depends_on=["task_1"]),
+                subtask_factory(id="task_3", depends_on=["task_2"]),
+            ]
+        )
+        for reply in replies:
+            mock_runner.queue_response(reply)
+        composer = Mock()
+        composer.compose = AsyncMock(return_value="Composed")
+        orchestrator = Mock()
+        orchestrator.create_plan = AsyncMock(return_value=plan)
+        coordinator = coordinator_factory(
+            settings=mock_settings(),
+            runner=mock_runner,
+            orchestrator=orchestrator,
+            validator=Mock(validate=validate),
+            composer=composer,
+        )
+        await coordinator.run("run_first", RunRequest(task="Do it.", quality_floor=QualityFloor.LOW))
+
+        final_event = backlog_events(coordinator, "run_first")[-1]
+        assert final_event.event.value == "run_completed"
+        prompts = [
+            call.kwargs["user_prompt"]
+            for call in mock_runner.generate.await_args_list
+            if extract_subtask_id(call.kwargs["user_prompt"]) == "task_1"
+        ]
+        return composer.compose.await_args.args[1][0], prompts, final_event.payload["run_stats"]
+
+    return _run
+
+
+PASSED = ValidationResult(passed=True)
+
+
+@pytest.mark.parametrize("stop_reason", ["max_tokens", "refusal"])
+async def test_cut_short_reply_skips_validator_and_same_model_retry(
+    run_first_subtask, llm_response_factory, stop_reason
+):
+    cut = llm_response_factory("half an ans").model_copy(update={"stop_reason": stop_reason})
+    validate = AsyncMock(return_value=PASSED)
+
+    result, prompts, _ = await run_first_subtask([cut, llm_response_factory("whole answer")], validate)
+
+    assert [(attempt.tier, attempt.provider) for attempt in result.attempts] == [
+        (1, Provider.ANTHROPIC),
+        (2, Provider.ANTHROPIC),
+    ]
+    assert stop_reason in result.attempts[0].validation.reason
+    assert "half an ans" not in [call.args[1] for call in validate.await_args_list]
+    assert result.final_output == "whole answer"
+    assert "failed its quality check" not in prompts[1]
+
+
+async def test_retry_prompts_carry_the_validator_reason(run_first_subtask, llm_response_factory):
+    validate = AsyncMock(
+        side_effect=[
+            ValidationResult(passed=False, reason="Missing the summary."),
+            ValidationResult(passed=False, reason="Missing the dates."),
+            PASSED,
+            PASSED,
+            PASSED,
+            PASSED,
+        ]
+    )
+
+    result, prompts, _ = await run_first_subtask(
+        [llm_response_factory("one"), llm_response_factory("two"), llm_response_factory("three")], validate
+    )
+
+    assert [attempt.tier for attempt in result.attempts] == [1, 1, 2]
+    assert "failed its quality check" not in prompts[0]
+    assert prompts[1].endswith("failed its quality check: Missing the summary.")
+    assert prompts[2].endswith("failed its quality check: Missing the dates.")
+
+
+async def test_validator_crash_records_the_attempt_once(run_first_subtask, llm_response_factory):
+    validate = AsyncMock(side_effect=[ValueError("bad JSON"), PASSED, PASSED, PASSED, PASSED])
+
+    result, _, run_stats = await run_first_subtask(
+        [llm_response_factory("one"), llm_response_factory("two")], validate
+    )
+
+    assert [attempt.output_text for attempt in result.attempts] == ["one", "two"]
+    assert result.attempts[0].error == "bad JSON"
+    # Four replies in the run (task_1 twice, then task_2 and task_3), 200 tokens each.
+    assert run_stats["tokens_used"] == 800
+    assert run_stats["models_used"]["tier1_anthropic"] == 1
+
+
+@pytest.mark.parametrize("second_reply_is_cut", [False, True])
+async def test_cut_short_top_tier_reply_tries_the_other_provider_once(
+    coordinator_factory, mock_settings, mock_runner, llm_response_factory, subtask_factory, plan_factory,
+    second_reply_is_cut,
+):
+    cut = llm_response_factory("half an ans").model_copy(update={"stop_reason": "max_tokens"})
+    mock_runner.queue_response(cut)
+    if second_reply_is_cut:
+        mock_runner.queue_response(cut)
+    plan = plan_factory(
+        [
+            subtask_factory(id="task_1", routing_hint=RoutingHint.INSTRUCTION_FOLLOWING),
+            subtask_factory(id="task_2", depends_on=["task_1"]),
+            subtask_factory(id="task_3", depends_on=["task_2"]),
+        ]
+    )
+    composer = Mock(compose=AsyncMock(return_value="Composed"))
+    coordinator = coordinator_factory(
+        settings=mock_settings(),
+        runner=mock_runner,
+        orchestrator=Mock(create_plan=AsyncMock(return_value=plan)),
+        validator=Mock(validate=AsyncMock(return_value=PASSED)),
+        composer=composer,
+    )
+
+    await coordinator.run("run_top", RunRequest(task="Do it.", quality_floor=QualityFloor.HIGH))
+
+    events = backlog_events(coordinator, "run_top")
+    started = [e.payload for e in events if e.event.value == "subtask_started" and e.payload["subtask_id"] == "task_1"]
+    assert [(p["tier"], p["provider"]) for p in started] == [(3, "anthropic"), (3, "openai")]
+    assert events[-1].event.value == ("run_failed" if second_reply_is_cut else "run_completed")

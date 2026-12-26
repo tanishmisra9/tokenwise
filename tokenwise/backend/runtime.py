@@ -26,6 +26,7 @@ from tokenwise.backend.models.schemas import (
     SubTask,
     SubTaskAttempt,
     SubTaskResult,
+    ValidationResult,
     utcnow_iso,
 )
 from tokenwise.backend.router.escalation import EscalationManager
@@ -155,8 +156,8 @@ class TokenwiseCoordinator:
     def new_run_id(self) -> str:
         return f"run_{uuid.uuid4().hex[:10]}"
 
-    async def history_response(self):
-        return self.history_store.get_history_response()
+    async def history_response(self, limit: int | None = None):
+        return self.history_store.get_history_response(limit)
 
     async def run(self, run_id: str, request: RunRequest) -> None:
         self.event_hub.ensure_run(run_id)
@@ -341,6 +342,7 @@ class TokenwiseCoordinator:
     ) -> bool:
         retry_same_model_used = False
         provider_fallbacks = 0
+        feedback: str | None = None
         route = subtask_result.route
 
         while True:
@@ -387,6 +389,7 @@ class TokenwiseCoordinator:
                                 request.task,
                                 subtask_result.subtask,
                                 completed_outputs,
+                                feedback,
                             ),
                             max_output_tokens=tier_output_tokens,
                             temperature=0.2,
@@ -451,12 +454,18 @@ class TokenwiseCoordinator:
                     )
                     return True
 
-                validation = await self.validator.validate(
-                    subtask_result.subtask,
-                    attempt.output_text,
-                    subtask_result.subtask.routing_hint,
-                    subtask_result.subtask.output_format,
-                )
+                if response.cut_short:
+                    validation = ValidationResult(
+                        passed=False,
+                        reason=f"Reply was cut short (stop_reason={response.stop_reason}).",
+                    )
+                else:
+                    validation = await self.validator.validate(
+                        subtask_result.subtask,
+                        attempt.output_text,
+                        subtask_result.subtask.routing_hint,
+                        subtask_result.subtask.output_format,
+                    )
                 attempt.validation = validation
 
                 if validation.passed:
@@ -477,12 +486,17 @@ class TokenwiseCoordinator:
                     )
                     return True
 
+                feedback = None if response.cut_short else validation.reason
                 self.escalation_manager.record_failure(
                     subtask_result.subtask.routing_hint.value,
                     route.tier,
                 )
 
-                if self.escalation_manager.should_retry_same_model(attempt_number, validation_failed=True) and not retry_same_model_used:
+                if (
+                    self.escalation_manager.should_retry_same_model(attempt_number, validation_failed=True)
+                    and not retry_same_model_used
+                    and not response.cut_short
+                ):
                     retry_same_model_used = True
                     await self._emit(
                         run_id,
@@ -514,6 +528,26 @@ class TokenwiseCoordinator:
                     provider_fallbacks = 0
                     continue
 
+                if (
+                    response.cut_short
+                    and not route.forced_by_budget
+                    and self.escalation_manager.should_switch_provider(provider_fallbacks)
+                ):
+                    new_route = self.router.alternate_provider(route)
+                    await self._emit_route_change(
+                        run_id,
+                        subtask_result.subtask,
+                        route,
+                        new_route,
+                        action="provider_fallback",
+                        reason=validation.reason,
+                    )
+                    route = new_route
+                    subtask_result.route = new_route
+                    subtask_result.escalations += 1
+                    provider_fallbacks += 1
+                    continue
+
                 subtask_result.status = "failed"
                 result.error = (
                     f"Subtask {subtask_result.subtask.id} failed validation at Tier {route.tier}: "
@@ -523,7 +557,8 @@ class TokenwiseCoordinator:
             except Exception as exc:
                 attempt.completed_at = utcnow_iso()
                 attempt.error = str(exc)
-                subtask_result.attempts.append(attempt)
+                if not any(recorded is attempt for recorded in subtask_result.attempts):
+                    subtask_result.attempts.append(attempt)
                 self.escalation_manager.record_failure(
                     subtask_result.subtask.routing_hint.value,
                     route.tier,
@@ -664,6 +699,7 @@ class TokenwiseCoordinator:
         task: str,
         subtask: SubTask,
         completed_outputs: dict[str, str],
+        feedback: str | None = None,
     ) -> str:
         dependency_context = []
         for dependency in subtask.depends_on:
@@ -671,10 +707,14 @@ class TokenwiseCoordinator:
                 dependency_context.append(f"{dependency}:\n{completed_outputs[dependency]}")
 
         dependency_block = "\n\n".join(dependency_context) if dependency_context else "None"
+        feedback_block = (
+            f"\n\nA previous attempt at this subtask failed its quality check: {feedback}" if feedback else ""
+        )
         return (
             f"Original task:\n{task}\n\n"
             f"Assigned subtask ({subtask.id}): {subtask.description}\n"
             f"Expected output format: {subtask.output_format.value}\n"
             f"Routing hint: {subtask.routing_hint.value}\n\n"
             f"Completed dependency outputs:\n{dependency_block}"
+            f"{feedback_block}"
         )

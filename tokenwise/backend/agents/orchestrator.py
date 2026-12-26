@@ -4,7 +4,7 @@ import logging
 
 from pydantic import ValidationError
 
-from tokenwise.backend.execution.runner import LLMRunner
+from tokenwise.backend.execution.runner import LLMRunner, reply_limit
 from tokenwise.backend.models.schemas import ExecutionPlan, Provider
 from tokenwise.backend.utils import extract_json_payload
 
@@ -101,7 +101,7 @@ class OrchestratorAgent:
                     model_id=self.model_id,
                     system_prompt=system_prompt,
                     user_prompt=user_prompt,
-                    max_output_tokens=1_000,
+                    max_output_tokens=reply_limit(self.provider, 1_000),
                     temperature=0.1,
                     json_mode=True,
                 )

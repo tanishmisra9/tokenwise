@@ -210,3 +210,44 @@ def test_delete_unknown_run_returns_404(mock_settings):
 
     assert response.status_code == 404
 
+
+
+def test_saved_run_can_be_read_back_in_full(mock_settings):
+    with make_test_client(mock_settings, validator=SmokeValidator(fail_first_task_once=True)) as client:
+        events = collect_run_events(client, {"task": "Read me back later.", "quality_floor": "low"})
+        saved = client.get(f"/history/{events[0]['run_id']}").json()
+
+    assert saved["task"] == "Read me back later."
+    assert saved["status"] == "completed"
+    assert saved["final_output"] == events[-1]["payload"]["final_output"]
+    first = saved["subtask_results"][0]
+    assert [attempt["validation"]["passed"] for attempt in first["attempts"]] == [False, True]
+    assert saved["subtask_results"][1]["subtask"]["depends_on"] == ["task_1"]
+
+
+def test_saved_run_with_unknown_id_returns_404(mock_settings):
+    with make_test_client(mock_settings) as client:
+        assert client.get("/history/run_missing").status_code == 404
+
+
+def test_history_limit_returns_more_than_the_default(mock_settings, run_result_factory):
+    with make_test_client(mock_settings) as client:
+        store = client.app.state.coordinator.history_store
+        for number in range(10):
+            store.write_run(run_result_factory(run_id=f"run_{number}", subtask_results=[]))
+        assert len(client.get("/history").json()["runs"]) == 8
+        assert len(client.get("/history?limit=500").json()["runs"]) == 10
+        assert client.get("/history?limit=0").status_code == 422
+
+
+@pytest.mark.parametrize("path", ["/", "/ledger", "/runs/run_123", "/nowhere"])
+def test_page_addresses_serve_the_app(mock_settings, path):
+    with make_test_client(mock_settings) as client:
+        response = client.get(path)
+    assert response.status_code == 200
+    assert '<div id="root">' in response.text
+
+
+def test_missing_asset_is_still_a_404(mock_settings):
+    with make_test_client(mock_settings) as client:
+        assert client.get("/assets/missing.js").status_code == 404

@@ -5,10 +5,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }          # the version check compares with an earlier commit
       - uses: actions/setup-node@v4
-        with: { node-version: 20 }
-      - run: npm ci && npm run build        # the API tests mount frontend/dist
+        with: { node-version: 22 }
+      - run: npm ci && npm test && npm run build        # the API tests mount frontend/dist
         working-directory: frontend
+      - run: npm run check:version -- "$BASE"
+        working-directory: frontend
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
       - uses: astral-sh/setup-uv@v3
       - run: uv sync --python 3.12          # the code needs 3.12 (f-string syntax)
       - run: uv run pytest

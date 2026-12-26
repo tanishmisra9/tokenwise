@@ -1,0 +1,111 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/overpass/wght.css';
+
+/* Every colour in the app. theme.test.ts checks the contrast of the pairs that carry text. */
+:root {
+  color-scheme: light;
+  --bg: #fbfdfe; --ink: #10243e; --soft: #4a5d70; --rule: #c6d3de; --band: #e9f0f6; --band-mid: #f3f7fa; --sel: #dce8f2;
+  --tier-1: #0068ad; --tier-2: #8f5500; --tier-3: #b8144f; --wait: #6e7f90; --on-tier: #ffffff; --bad: #a81b1b;
+}
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0b1828; --ink: #eaf1f8; --soft: #a9bacb; --rule: #2c405a; --band: #13263c; --band-mid: #0f2033; --sel: #1d3853;
+  --tier-1: #62b8f2; --tier-2: #f0ac48; --tier-3: #ff82af; --wait: #8598ac; --on-tier: #0b1828; --bad: #ff9a8f;
+}
+@theme inline {
+  --color-bg: var(--bg); --color-ink: var(--ink); --color-soft: var(--soft); --color-rule: var(--rule); --color-band: var(--band);
+  --color-sel: var(--sel); --color-bad: var(--bad);
+  --font-sans: 'Overpass Variable', system-ui, sans-serif;
+  --radius-none: 0;
+}
+
+@layer base {
+  html { scroll-padding-top: 1rem; }
+  body { background: var(--bg); color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  ::selection { background: var(--ink); color: var(--bg); }
+  :focus-visible { outline: 3px solid var(--tier-1); outline-offset: 3px; }
+  h1 { font-size: 2rem; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
+  h2 { font-size: 1.375rem; line-height: 1.3; font-weight: 700; text-wrap: balance; }
+  textarea { caret-color: var(--tier-1); }
+  @media (max-width: 640px) { h1 { font-size: 1.5625rem; } }
+}
+
+@layer components {
+  .wrap { max-width: 90rem; margin-inline: auto; padding-inline: 3rem; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 3px 16px 0; border: 1.5px solid var(--ink); font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: var(--sel); }
+  .btn-main { background: var(--ink); color: var(--bg); }
+  .btn-main:hover { background: var(--tier-1); border-color: var(--tier-1); color: var(--on-tier); }
+  .btn[aria-disabled='true'] { opacity: 0.45; cursor: default; }
+  .btn[aria-disabled='true']:not(.btn-main):hover { background: none; }
+  .link { font-weight: 600; text-decoration: underline; text-decoration-color: var(--wait); text-underline-offset: 4px; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+  .link:hover { text-decoration-color: currentColor; }
+  .nav { display: flex; align-items: center; min-height: 64px; font-weight: 600; }
+  .nav:hover { text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 2px; }
+  .nav[aria-current='page'] { box-shadow: inset 0 -4px var(--ink); text-decoration: none; }
+
+  .tier-1 { --c: var(--tier-1); } .tier-2 { --c: var(--tier-2); } .tier-3 { --c: var(--tier-3); }
+  .map { position: relative; overflow: auto hidden; }
+  .stop { display: grid; place-items: center; width: 28px; height: 28px; padding-top: 2px; border: 2.5px solid var(--c, var(--ink)); background: var(--bg); color: var(--ink); font-size: 14px; line-height: 1; font-weight: 700; }
+  button.stop { position: absolute; left: 0; top: 0; cursor: pointer; }
+  button.stop:hover { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--c); }
+  .stop.openai { border-radius: 50%; }
+  .stop.accepted { background: var(--c, var(--ink)); color: var(--on-tier); }
+  .stop.waiting { border: 2px dashed var(--wait); color: var(--soft); }
+  .stop.short::after, .stop.error::after {
+    content: ''; position: absolute; right: -9px; top: -9px; width: 15px; height: 15px;
+    background: linear-gradient(45deg, transparent 45%, var(--bg) 45% 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, var(--bg) 45% 55%, transparent 55%), var(--ink);
+  }
+  .stop.running::before { content: ''; position: absolute; inset: -8px; border: 2.5px solid var(--c); border-radius: inherit; animation: pulse-out 1.6s ease-out infinite; }
+  .stop[aria-pressed='true'] { outline: 3px solid var(--ink); outline-offset: 3px; }
+  .terminus { position: absolute; left: 0; top: 0; width: 30px; height: 30px; margin: -15px 0 0 -15px; border: 4px solid var(--ink); background: var(--bg); }
+  .terminus.reached { background: var(--ink); }
+  .terminus span { position: absolute; top: 34px; left: 50%; transform: translateX(-50%); font-weight: 700; font-size: 15px; line-height: 1.2; text-shadow: 0 0 3px var(--band-mid), 0 0 3px var(--band-mid), 0 0 4px var(--band-mid), 0 0 5px var(--band-mid); }
+  .map.vertical .terminus span { top: 50%; left: 38px; transform: translateY(-50%); }
+  .legend .stop { position: relative; width: 18px; height: 18px; }
+  .legend .stop::after { right: -7px; top: -7px; width: 11px; height: 11px; }
+
+  .table { width: 100%; border-collapse: collapse; }
+  .table th { text-align: left; color: var(--soft); font-weight: 600; font-size: 15px; }
+  .table :is(td, th) { padding: 11px 12px 9px; vertical-align: top; }
+  .table tbody tr { border-top: 1px solid var(--rule); }
+  .table tbody tr.selected { background: var(--sel); }
+  .table tfoot tr { border-top: 1.5px solid var(--ink); font-weight: 700; }
+  .table .num { text-align: right; white-space: nowrap; }
+
+  .answer { max-width: 70ch; font-size: 17px; line-height: 1.6; overflow-wrap: anywhere; }
+  .answer > * + * { margin-top: 0.8em; }
+  .answer :is(h3, h4, h5) { font-weight: 700; line-height: 1.3; margin-top: 1.5em; }
+  .answer h3 { font-size: 20px; } .answer h4 { font-size: 18px; }
+  .answer h3 + *, .answer h4 + * { margin-top: 0.35em; }
+  .answer ul { list-style: disc; padding-left: 1.3em; } .answer ol { list-style: decimal; padding-left: 1.5em; }
+  .answer a { text-decoration: underline; text-underline-offset: 3px; }
+  .answer pre { background: var(--band); padding: 14px 16px; overflow-x: auto; font-size: 15px; line-height: 1.5; overflow-wrap: normal; }
+  .answer :not(pre) > code { background: var(--band); padding: 1px 5px; font-size: 0.92em; }
+  .answer blockquote { background: var(--band); padding: 10px 16px; }
+  .answer .scroll { overflow-x: auto; } .answer table { border-collapse: collapse; }
+  .answer :is(td, th) { border-top: 1px solid var(--rule); padding: 8px 14px 6px 0; text-align: left; vertical-align: top; min-width: 8ch; }
+
+  .tip { position: fixed; z-index: 50; max-width: min(17rem, calc(100vw - 1rem)); background: var(--ink); color: var(--bg); padding: 7px 11px 5px; font-size: 15px; line-height: 1.35; pointer-events: none; }
+}
+@keyframes pulse-out { from { transform: scale(0.8); opacity: 1; } to { transform: scale(1.25); opacity: 0.15; } }
+
+/* On phones each row stacks: letter or date first, the name, then the details, with the cost at the right. */
+@media (max-width: 760px) {
+  .wrap { padding-inline: 1rem; }
+  .pieces thead, .runs thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; white-space: nowrap; }
+  .pieces tr { display: grid; grid-template-columns: 28px 1fr auto; padding: 10px 0; }
+  .runs tr { display: grid; grid-template-columns: 1fr auto; padding: 10px 0; }
+  .table:is(.pieces, .runs) td { padding: 2px 4px; }
+  .pieces td:nth-child(2), .pieces td:nth-child(3) { grid-column: 2 / 4; }
+  .pieces td:nth-child(4), .pieces td:nth-child(5) { grid-column: 2; text-align: left; }
+  .pieces td:nth-child(6) { grid-column: 3; }
+  .pieces tfoot td:empty { display: none; }
+  .pieces tfoot td:nth-child(2) { grid-column: 2; }
+  .runs td:first-child { grid-column: 1 / 3; }
+  .runs td.wide-only { display: none; }
+  .pieces .link, .runs .link { display: inline-block; min-height: 32px; padding-top: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

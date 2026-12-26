@@ -29,7 +29,6 @@ class Settings(BaseSettings):
         default=[
             "http://localhost:5173",
             "http://127.0.0.1:5173",
-            "https://tokenwise-production.up.railway.app",
         ],
         alias="TOKENWISE_CORS_ORIGINS",
     )
@@ -44,15 +43,15 @@ class Settings(BaseSettings):
     openai_tier2_model_id: str = Field(default="gpt-4o", alias="TOKENWISE_OPENAI_TIER2_MODEL_ID")
     openai_tier3_model_id: str = Field(default="o1", alias="TOKENWISE_OPENAI_TIER3_MODEL_ID")
     anthropic_tier1_model_id: str = Field(
-        default="claude-3-5-haiku-20241022",
+        default="claude-haiku-5-5",
         alias="TOKENWISE_ANTHROPIC_TIER1_MODEL_ID",
     )
     anthropic_tier2_model_id: str = Field(
-        default="claude-sonnet-4-20250514",
+        default="claude-sonnet-5-6",
         alias="TOKENWISE_ANTHROPIC_TIER2_MODEL_ID",
     )
     anthropic_tier3_model_id: str = Field(
-        default="claude-opus-4-1-20250805",
+        default="claude-opus-5-6",
         alias="TOKENWISE_ANTHROPIC_TIER3_MODEL_ID",
     )
 
@@ -116,29 +115,29 @@ def build_model_registry(settings: Settings) -> dict[str, ModelProfile]:
         ),
         "tier1_anthropic": ModelProfile(
             alias="tier1_anthropic",
-            display_name="Claude Haiku 3.5",
+            display_name="Claude Haiku 5.5",
             provider=Provider.ANTHROPIC,
             tier=1,
             model_id=settings.anthropic_tier1_model_id,
-            pricing=TokenPricing(input_per_million=0.80, output_per_million=4.00),
+            pricing=TokenPricing(input_per_million=0.10, output_per_million=0.50),
             capability_flags=["structured", "fast", "cheap"],
         ),
         "tier2_anthropic": ModelProfile(
             alias="tier2_anthropic",
-            display_name="Claude Sonnet 4",
+            display_name="Claude Sonnet 5.6",
             provider=Provider.ANTHROPIC,
             tier=2,
             model_id=settings.anthropic_tier2_model_id,
-            pricing=TokenPricing(input_per_million=3.00, output_per_million=15.00),
+            pricing=TokenPricing(input_per_million=2.00, output_per_million=10.00),
             capability_flags=["structured", "analysis", "balanced"],
         ),
         "tier3_anthropic": ModelProfile(
             alias="tier3_anthropic",
-            display_name="Claude Opus 4.1",
+            display_name="Claude Opus 5.6",
             provider=Provider.ANTHROPIC,
             tier=3,
             model_id=settings.anthropic_tier3_model_id,
-            pricing=TokenPricing(input_per_million=15.00, output_per_million=75.00),
+            pricing=TokenPricing(input_per_million=4.00, output_per_million=20.00),
             capability_flags=["reasoning", "deep_analysis", "high_confidence"],
         ),
     }

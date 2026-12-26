@@ -5,17 +5,30 @@ import os
 from contextlib import asynccontextmanager, suppress
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.extension import _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from tokenwise.backend.config import Settings
-from tokenwise.backend.models.schemas import RunAcceptedResponse, RunEventType, RunRequest, utcnow_iso
+from tokenwise.backend.models.schemas import RunAcceptedResponse, RunEventType, RunRequest, RunResult, utcnow_iso
 from tokenwise.backend.runtime import TokenwiseCoordinator
+
+
+class PageFiles(StaticFiles):
+    """Serves index.html for page addresses such as /ledger, so links and refreshes work."""
+
+    async def get_response(self, path: str, scope):
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            if exc.status_code != 404 or "." in path.rsplit("/", 1)[-1]:
+                raise
+            return await super().get_response("index.html", scope)
 
 
 def create_app(
@@ -94,8 +107,16 @@ def create_app(
 
     @app.get("/history")
     @limiter.limit("30/minute")
-    async def get_history(request: Request):
-        return await app.state.coordinator.history_response()
+    async def get_history(request: Request, limit: int | None = Query(default=None, ge=1, le=500)):
+        return await app.state.coordinator.history_response(limit)
+
+    @app.get("/history/{run_id}", response_model=RunResult)
+    @limiter.limit("60/minute")
+    async def get_saved_run(request: Request, run_id: str):
+        run = app.state.coordinator.history_store.get_run(run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="Run not found")
+        return run
 
     @app.delete("/runs/{run_id}")
     @limiter.limit("20/minute")
@@ -166,7 +187,7 @@ def create_app(
                     await keepalive_task
             app.state.coordinator.event_hub.unsubscribe(run_id, queue)
 
-    app.mount("/", StaticFiles(directory="frontend/dist", html=True), name="frontend")
+    app.mount("/", PageFiles(directory="frontend/dist", html=True), name="frontend")
 
     return app
 

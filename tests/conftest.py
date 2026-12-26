@@ -156,9 +156,9 @@ def route_factory():
             (1, Provider.OPENAI): "gpt-4o-mini",
             (2, Provider.OPENAI): "gpt-4o",
             (3, Provider.OPENAI): "o1",
-            (1, Provider.ANTHROPIC): "claude-3-5-haiku-20241022",
-            (2, Provider.ANTHROPIC): "claude-sonnet-4-20250514",
-            (3, Provider.ANTHROPIC): "claude-opus-4-1-20250805",
+            (1, Provider.ANTHROPIC): "claude-haiku-5-5",
+            (2, Provider.ANTHROPIC): "claude-sonnet-5-6",
+            (3, Provider.ANTHROPIC): "claude-opus-5-6",
         }[(tier, provider)]
         return RouteDecision(
             tier=tier,
