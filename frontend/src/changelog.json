@@ -1,5 +1,12 @@
 [
   {
+    "version": "3.1.1",
+    "date": "2026-12-26",
+    "changes": [
+      "The project's own description now matches how it works. Nothing in the app changed."
+    ]
+  },
+  {
     "version": "3.1.0",
     "date": "2026-12-26",
     "changes": [
